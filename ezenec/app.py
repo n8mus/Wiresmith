@@ -232,6 +232,102 @@ class SourcesEditor(QtWidgets.QDialog):
             self.model.sources = srcs
 
 
+class LoadsEditor(QtWidgets.QDialog):
+    """R+jX (Z-type) loads editor."""
+    def __init__(self, model: ezfile.Model, parent=None):
+        super().__init__(parent)
+        self.model = model
+        self.setWindowTitle("Loads (R + jX)")
+        self.resize(460, 240)
+        zloads = [l for l in model.loads if l.kind == "Z"]
+        self.t = QtWidgets.QTableWidget(len(zloads), 4)
+        self.t.setHorizontalHeaderLabels(["Wire", "% from End1", "R (Ω)", "X (Ω)"])
+        for r, ld in enumerate(zloads):
+            for c, v in enumerate((ld.wire, ld.percent, ld.z.real, ld.z.imag)):
+                self.t.setItem(r, c, QtWidgets.QTableWidgetItem(f"{v:g}"))
+        lay = QtWidgets.QVBoxLayout(self); lay.addWidget(self.t)
+        note = QtWidgets.QLabel("Only R+jX loads are shown/edited here; RLC and "
+                                "Laplace loads in the model are preserved.")
+        note.setWordWrap(True); note.setStyleSheet("color:#666"); lay.addWidget(note)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
+        row = QtWidgets.QHBoxLayout()
+        add = QtWidgets.QPushButton("Add"); rm = QtWidgets.QPushButton("Delete")
+        add.clicked.connect(lambda: self.t.insertRow(self.t.rowCount()))
+        rm.clicked.connect(lambda: self.t.removeRow(self.t.currentRow()))
+        row.addWidget(add); row.addWidget(rm); row.addStretch(); row.addWidget(bb); lay.addLayout(row)
+
+    def apply(self):
+        keep = [l for l in self.model.loads if l.kind != "Z"]
+        for r in range(self.t.rowCount()):
+            try:
+                w = int(float(self.t.item(r, 0).text()))
+                pct, rr, xx = (float(self.t.item(r, c).text()) for c in (1, 2, 3))
+            except (ValueError, AttributeError):
+                continue
+            keep.append(ezfile.Load(w, pct, "Z", z=complex(rr, xx)))
+        self.model.loads = keep
+        self.model.ltype = "Z"
+
+
+class AntennaView(QtWidgets.QWidget):
+    """2D projection of the wire geometry with source and load markers."""
+    def __init__(self, model: ezfile.Model):
+        super().__init__()
+        self.model = model
+        self.setWindowTitle(f"View Antenna — {model.title}")
+        self.resize(520, 520)
+
+    def paintEvent(self, _):
+        m = self.model
+        p = QtGui.QPainter(self); p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.fillRect(self.rect(), QtGui.QColor("white"))
+        if not m.wires:
+            return
+        # project onto the two axes with the largest spread
+        pts = [c for w in m.wires for c in (w.end1, w.end2)]
+        spans = [max(pt[a] for pt in pts) - min(pt[a] for pt in pts) for a in range(3)]
+        ax = sorted(range(3), key=lambda a: -spans[a])[:2]
+        names = "XYZ"
+        def proj(pt):
+            return pt[ax[0]], pt[ax[1]]
+        xs = [proj(pt)[0] for pt in pts]; ys = [proj(pt)[1] for pt in pts]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        mgn = 40
+        w, h = self.width() - 2 * mgn, self.height() - 2 * mgn
+        sx = w / (x1 - x0 or 1); sy = h / (y1 - y0 or 1)
+        s = min(sx, sy)
+        def to_screen(pt):
+            px, py = proj(pt)
+            return QtCore.QPointF(mgn + (px - x0) * s, self.height() - mgn - (py - y0) * s)
+        p.setPen(QtGui.QPen(QtGui.QColor(0, 0, 160), 2))
+        for w_ in m.wires:
+            # skip the far-away current-source host wires if any leaked in
+            if abs(w_.end1[0]) > 1e5:
+                continue
+            p.drawLine(to_screen(w_.end1), to_screen(w_.end2))
+        p.setBrush(QtGui.QColor(200, 0, 0))
+        for s_ in m.sources:
+            if not (1 <= s_.wire <= len(m.wires)):
+                continue
+            w_ = m.wires[s_.wire - 1]
+            f = s_.percent / 100.0
+            pt = tuple(a + f * (b - a) for a, b in zip(w_.end1, w_.end2))
+            p.drawEllipse(to_screen(pt), 4, 4)
+        p.setBrush(QtGui.QColor(0, 150, 0))
+        for l_ in m.loads:
+            if not (1 <= l_.wire <= len(m.wires)):
+                continue
+            w_ = m.wires[l_.wire - 1]
+            f = l_.percent / 100.0
+            pt = tuple(a + f * (b - a) for a, b in zip(w_.end1, w_.end2))
+            p.drawRect(QtCore.QRectF(to_screen(pt).x() - 3, to_screen(pt).y() - 3, 6, 6))
+        p.setPen(QtGui.QColor(0, 0, 0))
+        p.drawText(10, self.height() - 8,
+                   f"Projection {names[ax[0]]}–{names[ax[1]]}   "
+                   f"red = source, green = load   ({len(m.wires)} wires)")
+
+
 # --------------------------------------------------------------------------- #
 #  Control Center
 # --------------------------------------------------------------------------- #
@@ -280,7 +376,9 @@ class ControlCenter(QtWidgets.QMainWindow):
         for label, slot in [("Open", self.open_dialog), ("Save As", self.save_dialog),
                             (None, None), ("Src Dat", self.src_dat), ("FF Plot", self.ff_plot),
                             ("SWR", self.swr_plot), ("Currents", self.currents),
-                            (None, None), ("Wires", self.edit_wires), ("Sources", self.edit_sources)]:
+                            ("View Ant", self.view_antenna),
+                            (None, None), ("Wires", self.edit_wires),
+                            ("Sources", self.edit_sources), ("Loads", self.edit_loads)]:
             if label is None:
                 side.addSpacing(12); continue
             b = QtWidgets.QPushButton(label); b.setFixedWidth(90); b.clicked.connect(slot)
@@ -375,6 +473,14 @@ class ControlCenter(QtWidgets.QMainWindow):
         d = SourcesEditor(self.model, self)
         if d.exec() == QtWidgets.QDialog.Accepted:
             d.apply(); self._refresh()
+
+    def edit_loads(self):
+        d = LoadsEditor(self.model, self)
+        if d.exec() == QtWidgets.QDialog.Accepted:
+            d.apply(); self._refresh()
+
+    def view_antenna(self):
+        w = AntennaView(self.model); w.show(); self._plots.append(w)
 
     def edit_freq(self):
         v, ok = QtWidgets.QInputDialog.getDouble(self, "Frequency", "Frequency (MHz):",
