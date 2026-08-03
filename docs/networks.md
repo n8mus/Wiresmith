@@ -43,12 +43,21 @@ the same tolerance (`tests/test_golden_impedance.py`). The residual reactance ga
 is EZNEC's c = 299.7925 vs the engine's CVEL = 299.8.
 
 Pending: the *lossy* TL numerical cross-check against EZNEC. EZNEC's loss is
-entered in its Transmission Lines window, which fails to render under Wine (the
-VB6 child window collapses to a title-bar stub), so the loss value can't be set
-headlessly yet. The lossless impedance match above confirms the TL two-port
-formulation against EZNEC, and the loss terms are validated analytically against
-the exact `tanh(gamma*l)` model EZNEC implements — so the lossy case is well
-supported; only EZNEC's specific dB->alpha number remains to be pinned down.
+entered only in its Transmission Lines window, and that window will not render
+under Wine. Root cause (diagnosed with xwininfo): EZNEC creates the form but Wine
+leaves it `IsUnMapped` (it reports as a ~135x17 title-bar stub); force-mapping it
+with `xdotool windowmap` makes it `IsViewable` but the client area stays blank —
+EZNEC never paints the grid, and resize/move/click repaint triggers don't help.
+This reproduces identically on a real X server (:0) and headless Xvfb (:99), so
+it is a Wine bug with this specific VB6 form, not a display issue.
+
+The lossless impedance match above still confirms the TL two-port formulation
+against EZNEC, and the loss terms are validated analytically against the exact
+`tanh(gamma*l)` model EZNEC implements — so the lossy case is well supported;
+only EZNEC's specific dB->alpha number remains unpinned. Alternatives to get it
+later: (a) decode the TL-loss field in the .EZ binary and write a lossy .ez
+directly (needs the .EZ writer, Phase 2), or (b) find a shipped example whose TL
+already carries loss, open it (protocol handles .ez), and read its LastZ.
 
 L-networks (the third EZNEC two-port) are not yet implemented — the RLC-branch
 Y-matrix is straightforward and slots in the same way.
