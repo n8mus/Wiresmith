@@ -27,5 +27,20 @@ bash scripts/setup-wine-eznec.sh      # installs real EZNEC under Wine for golde
 .venv/bin/pytest                      # run tests
 ```
 
+## Running the app
+```
+.venv/bin/ezenec [model.ez]           # Control Center GUI
+# or: .venv/bin/python -m ezenec.app
+```
+Open an `.ez` model, edit wires/sources/frequency/ground, then Src Dat (feedpoint
+impedance + SWR), FF Plot (2D pattern with cursor), SWR (frequency sweep), or
+Currents. Save as `.ez` or export a NEC deck. As a library:
+```python
+from ezenec import ezfile, engine
+m = ezfile.read("dipole.ez")
+r = engine.calculate(m)
+print(r.impedance, r.far_field.peak_dbi)
+```
+
 ## License
 GPL-2.0 (required by the nec2c-derived engine core). See [LICENSE](LICENSE).

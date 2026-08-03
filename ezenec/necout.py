@@ -106,3 +106,39 @@ def input_impedance(text: str) -> complex:
     if not blocks:
         raise ValueError("no ANTENNA INPUT PARAMETERS block found in output")
     return blocks[0][0].impedance
+
+
+_CUR_ROW = re.compile(
+    r"^\s*(\d+)\s+(\d+)"                         # seg, tag
+    r"\s+-?\d+\.\d+\s+-?\d+\.\d+\s+-?\d+\.\d+"   # x, y, z
+    r"\s+\d+\.\d+"                                # length
+    r"\s+([-+]?\d+\.\d+E[-+]\d+)\s+([-+]?\d+\.\d+E[-+]\d+)"  # cur real, imag
+)
+
+
+@dataclass(frozen=True)
+class SegmentCurrent:
+    seg: int
+    tag: int
+    current: complex   # amps (peak convention)
+
+
+def parse_currents(text: str) -> list[SegmentCurrent]:
+    """Segment currents from the CURRENTS AND LOCATION table."""
+    rows: list[SegmentCurrent] = []
+    in_block = False
+    for line in text.splitlines():
+        if "CURRENTS AND LOCATION" in line:
+            in_block = True
+            continue
+        if not in_block:
+            continue
+        m = _CUR_ROW.match(line)
+        if m:
+            rows.append(SegmentCurrent(int(m.group(1)), int(m.group(2)),
+                                       complex(float(m.group(3)), float(m.group(4)))))
+        elif rows and line.strip() and not any(
+            k in line for k in ("SEG", "No:", "DISTANCES", "REAL")
+        ):
+            break
+    return rows

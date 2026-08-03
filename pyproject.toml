@@ -10,6 +10,9 @@ license = "GPL-2.0-only"
 requires-python = ">=3.12"
 dependencies = ["numpy", "scipy", "pyqtgraph", "PySide6"]
 
+[project.scripts]
+ezenec = "ezenec.app:main"
+
 [tool.setuptools.packages.find]
 include = ["ezenec*"]
 
