@@ -61,6 +61,45 @@ def parse_source_data(text: str) -> list[list[SourceData]]:
     return [b for b in blocks if b]
 
 
+_FF_ROW = re.compile(
+    r"^\s*(-?\d+\.\d+)\s+(-?\d+\.\d+)"  # theta, phi
+    r"\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)"  # vert, horiz, total dB
+)
+
+
+@dataclass(frozen=True)
+class FarFieldPoint:
+    """One row of a RADIATION PATTERNS block (angles in degrees, gains in dBi)."""
+
+    theta: float
+    phi: float
+    vert_db: float
+    horiz_db: float
+    total_db: float
+
+
+def parse_far_field(text: str) -> list[list[FarFieldPoint]]:
+    """Return far-field rows for each RADIATION PATTERNS block."""
+    blocks: list[list[FarFieldPoint]] = []
+    rows: list[FarFieldPoint] | None = None
+    for line in text.splitlines():
+        if "RADIATION PATTERNS" in line:
+            rows = []
+            blocks.append(rows)
+            continue
+        if rows is None:
+            continue
+        m = _FF_ROW.match(line)
+        if m:
+            t, p, v, h, tot = (float(x) for x in m.groups())
+            rows.append(FarFieldPoint(t, p, v, h, tot))
+        elif rows and line.strip() and not any(
+            k in line for k in ("ANGLES", "THETA", "DEGREES", "POWER GAINS")
+        ):
+            rows = None
+    return [b for b in blocks if b]
+
+
 def input_impedance(text: str) -> complex:
     """Impedance of the first source in the first block (common single-source case)."""
     blocks = parse_source_data(text)

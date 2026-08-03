@@ -4,10 +4,10 @@ Full plan, algorithm deep-dive, and phase list: **PROJECT_OUTLINE.md** (authorit
 Target: functional parity with EZNEC Pro/2+ v7.0.4, then AI design automation (Phase 7).
 
 ## Commands
-- Tests: `.venv/bin/pytest`
-- Reference nec2c build: `cd reference/upstream/nec2c && gcc -O2 -march=native -DPACKAGE_STRING='"nec2c local"' -o nec2c calculations.c fields.c geometry.c ground.c input.c main.c matrix.c misc.c network.c radiation.c shared.c somnec.c -lm`
-  (exclude `nec2c.c` — it has a duplicate `main`)
-- nec2c quirk: output file path must be short (fixed buffer) — run with `cwd=` and a relative `-o`.
+- Tests: `.venv/bin/pytest` (engine battery skips unless both binaries below exist)
+- Engine build: `cmake -S engine -B engine/build -G Ninja && ninja -C engine/build`
+- Reference nec2c build (for comparison tests): `cd reference/upstream/nec2c && gcc -O2 -march=native -DPACKAGE_STRING='"nec2c local"' -o nec2c calculations.c fields.c geometry.c ground.c input.c main.c matrix.c misc.c network.c radiation.c shared.c somnec.c -lm`
+  (exclude `nec2c.c` — duplicate `main`; upstream aborts on long output paths — run with `cwd=` and relative `-o`)
 
 ## Key facts
 - Real EZNEC anatomy: VB6 GUI (`EZWpro2+.exe`) + Fortran engines (`EZCalc(D)_70.exe`,

@@ -1,0 +1,8 @@
+CE Half-wave 20m dipole 10m above average ground (Sommerfeld-Norton GN2)
+GW 1 21 -5.15 0. 10. 5.15 0. 10. .001
+GE 1
+GN 2 0 0 0 13. .005
+FR 0 1 0 0 14.0 0
+EX 0 1 11 0 1. 0.
+RP 0 19 1 1000 0. 90. 5. 0.
+EN
