@@ -36,14 +36,33 @@ patterns harvested via the protocol + OpenPF, geometry via EZNEC's NEC export
   differ slightly from the textbook model (F/B is hyper-sensitive to element
   length); the equivalent-element h_eq values differ at the ~0.1–0.5% level.
 
-## Refinement plan (to reach EZNEC-exact substitution)
-Probe EZNEC with simple 2-section stepped dipoles: harvest the *corrected
-feedpoint impedance* (LastZ), then solve in ezcalc for the (h_eq, a_eq) that
-reproduce that Z — two observables (R, X), two unknowns, exact recovery of
-EZNEC's substitution per case. A few cases across taper ratios/frequencies
-identify Roy's precise recipe (e.g. per-section log arguments, slope matching,
-end-effect terms). Alternatively the Wires-window "Show Stepped Dia Correction"
-display shows the substitution directly, if that VB6 window renders under Wine.
+## Probe results (tools/leeson_probe.py)
+Now that the .EZ writer embeds sweep config, the probe runs fully programmatically:
+generate 2-section stepped dipoles as .ez, harvest EZNEC's *corrected* feedpoint
+Z, and backsolve in ezcalc for the equivalent uniform (h_eq, a_eq) reproducing
+that Z (two observables R,X → two unknowns; backsolve matches EZNEC to <0.01 Ω).
+Recovered substitutions for four geometries are in
+`tests/golden/leeson_substitutions.csv`. Findings:
+
+- **Equivalent length**: our reactance-matched h_eq is 0.4–1.7% *longer* than
+  EZNEC's (the residual TL-model-vs-NEC end-effect, which grows with taper).
+- **Equivalent radius**: our length-weighted a_eq is ~7% *smaller* than EZNEC's
+  for strong tapers (0.7% for mild). A light current-weighting (∝|cos(ky)|^0.2)
+  cuts that to ~3% RMS — physically sensible (favour the high-current fat
+  centre) — but it is a 4-point fit, so we do NOT bake it into the recipe.
+- **What actually drives Yagi F/B**: length, not radius. On the golden 5-el
+  Yagi, changing the radius formula moves F/B by <0.03 dB, but F/B is
+  *pathologically* sensitive to element length — a 0.5% h_eq reduction takes
+  F/B from 23.4 → 26.9 dB (matching EZNEC's 26.70) and 1% overshoots to 34 dB.
+
+Conclusion: our recipe already matches EZNEC's gain to 0.04 dB; the F/B gap is a
+sub-1% length-tuning difference that a simple closed-form formula can't hit to
+the ~0.2% precision F/B demands without overfitting. Reaching EZNEC-exact needs
+the full per-section Leeson formulation from the book (position-dependent local
+impedance + end-effect term); the recovered-substitution CSV is the reference
+data for that work. The Wires-window "Show Stepped Dia Correction" display would
+show EZNEC's dimensions directly but that VB6 window doesn't render under Wine
+(same unmapped-form bug as the Transmission Lines window).
 
 ## Notes
 - EZNEC's own NEC export of the Yagi confirms two of our reverse-engineered

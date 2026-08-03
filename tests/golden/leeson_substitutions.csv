@@ -1,0 +1,10 @@
+# EZNEC stepped-diameter substitutions recovered by the Leeson probe (tools/leeson_probe.py).
+# 2-section symmetric stepped dipoles, free space, 14.0 MHz, source at centre.
+# EZNEC-corrected feedpoint Z harvested via a written .ez + sweep; the equivalent
+# uniform (h_eq, a_eq) is the ezcalc 21-segment dipole that reproduces that Z
+# (backsolve matches to <0.01 ohm). a values are RADII in metres.
+# centre_dia_m,tip_dia_m,l1_m,l2_m,eznec_R,eznec_X,eznec_h_eq_m,eznec_a_eq_m
+0.03175,0.0127,2.6,2.6,63.92114,-38.62343,4.9252,0.0107379
+0.0254,0.0127,3.5,1.7,68.10,-18.02,5.0336,0.0100549
+0.03175,0.00635,2.0,3.2,57.78,-79.70,4.7756,0.0063688
+0.0381,0.0127,2.4,2.9,65.45,-30.54,4.9625,0.0112442
