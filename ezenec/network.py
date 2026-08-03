@@ -116,6 +116,16 @@ class Transformer:
         return NTCard(y11, y12, y22)
 
 
+def shunt_load(impedance: complex) -> NTCard:
+    """A parallel-connected load as a one-port shunt admittance (self-loop NT).
+
+    EZNEC's parallel-connected load shunts a node; in NEC that is an NT card with
+    both ports on the same segment carrying Y11 = 1/Z. Emit with equal tag/seg
+    for both ports, e.g. ``shunt_load(z).card(tag, seg, tag, seg)``.
+    """
+    return NTCard(1.0 / impedance, 0j, 0j)
+
+
 @dataclass(frozen=True)
 class Branch:
     """One branch of an L network (or an EZNEC load), impedance vs frequency.
