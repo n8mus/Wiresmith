@@ -1,0 +1,7 @@
+	4SqTL
+
+This model uses EZNEC's transmission line models for the feed system. Note that the lengths aren't anything like you'd expect. This is because the delay in a transmission line isn't equal to its electrical length except in special circumstances -- circumstances which don't occur in most phased arrays. To see where these feedline lengths came from, see "The Simplest Phased Array Feed System . . That Works" in the ARRL Antenna Compendium, Vol. 2.
+
+If you do a comparison with the 4Square model, you'll find a little difference. This is because the elements in the 4Square model aren't quite self-resonant and they're not spaced quite exactly a quarter wave apart. (The feed system was designed for those conditions.) If you delete three of the elements and adjust the length of the fourth to make it resonant (zero feedpoint reactance), then change the lengths of all elements to this new length, and you adjust the spacing to exactly 1/4 wavelength, you'll find very good agreement with the 4SQUARE model. This illustrates how touchy this array is.
+
+As it stands, the model isn't good for testing the feed system over a range of frequencies. This is because the feedline lengths are specified in degrees, rather than feet. This makes the lines magic, because they keep the same electrical length regardless of frequency. To make a realistic frequency-dependent model, you'd have to specify the transmission line lengths in feet.

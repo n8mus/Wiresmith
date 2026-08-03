@@ -1,0 +1,5 @@
+	N4PCLoop
+
+This multiband horizontal loop antenna was created by Paul Carr, N4PC, and described in December, 1990 CQ Magazine. A unique feature is that it's driven at opposite corners by out-of-phase signals as in the W8JK antenna. This results in an overhead null on all bands. If you look at the Wires Menu description, you'll see two sources shown IN phase. This is necessary due to the direction current is assumed to flow in the wires. When multiple sources are placed in connected wires as done here, you have to check the resulting currents to make sure they're flowing in the directions you thought. If not, you must reverse one or more sources. Note also the relatively large number of segments for each wire. On 20 meters, the 51-foot sides are approaching a full wavelength long, so it's necessary to use an appropriately large number of segments. See the manual for more information on multiband antennas and on using multiple sources in an antenna.
+
+This is also an illustration of the use of split sources to allow source placement at wire junctions.

@@ -1,0 +1,3 @@
+	Vert1
+
+A "plain-vanilla" resonant vertical over average ground. It provides an example of how to connect a source to ground.

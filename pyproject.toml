@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ezenec"
+version = "0.0.1"
+description = "Native Linux antenna modeler targeting EZNEC Pro/2+ v7 functional parity"
+license = "GPL-2.0-only"
+requires-python = ">=3.12"
+dependencies = ["numpy", "scipy", "pyqtgraph", "PySide6"]
+
+[tool.setuptools.packages.find]
+include = ["ezenec*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

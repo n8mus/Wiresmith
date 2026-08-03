@@ -1,0 +1,3 @@
+	Cardioid
+
+A popular phased array, the 90-degree phased, quarter-wavelength spaced, two-element array is effective and forgiving, and gives an honest 3 dB gain over a single element. It's modeled here over perfect ground to point out the small reverse lobe which doesn't usually show up in the textbooks. This is due to the change in current distribution on the elements from mutual coupling effects. See July 1990 QST, page 39, for more information on this phenomenon and its consequences. The current sources simulate a perfect feed system.

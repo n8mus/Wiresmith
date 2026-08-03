@@ -1,0 +1,3 @@
+	NBSYagi
+
+This is a good test of program operation. The National Bureau of Standards carefully built and measured several Yagi antennas. This is a 50 MHz one, with dimensions from the ARRL Antenna Book.

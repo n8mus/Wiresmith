@@ -1,0 +1,3 @@
+	CardTL
+
+This is the same array as Cardioid.ez but with a transmission line feed system. The feed system was designed using the same method as for the 4SqTL model, and the same comments apply. Notice the good agreement between this model and the Cardioid model, and the unusual transmission line lengths. See the comments in the 4SqTL Antenna Notes file about the line lengths.

@@ -1,0 +1,5 @@
+	K5RP
+
+This was described in the ARRL Antenna Compendium, Vol. 2. A single loop constructed with these dimensions is about resonant and has a feedpoint resistance of around 12 ohms. By putting a second turn on the loop, the resistance is quadrupled to near 50 ohms to ease matching. The pattern is essentially that of two verticals, since the radiation from the horizontal portion cancels.
+
+This antenna makes an excellent illustration of the three "real" ground models in EZNEC. Run it with MININEC, Fast, and High Accuracy grounds, save each plot in a file, then recall and superimpose them.

@@ -1,0 +1,6 @@
+CE EXAMPLE 1. CENTER FED LINEAR ANTENNA (NEC-2 canonical test case)
+GW 0 7 0. 0. -.25 0. 0. .25 .001
+GE
+EX 0 0 4 0 1.
+XQ
+EN

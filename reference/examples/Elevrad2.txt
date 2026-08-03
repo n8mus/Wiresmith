@@ -1,0 +1,4 @@
+	ElevRad2
+
+ElevRad2 is ElevRad1 modified as described in the EZNEC manual for improved accuracy. If you run ElevRad1 and ElevRad2 you'll see that the results are quite different. ElevRad2 will show a number of Guideline Check warnings about the shortest segments being too short. In this case, the inaccuracy caused by segments being very short is likely to be less than errors which can occur due to segments being too long for the combination of wires extremely close to the ground and being connected to a larger diameter vertical element.
+

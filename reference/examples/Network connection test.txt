@@ -1,0 +1,19 @@
+Network Connection Test
+
+This simple model demonstrates a property of NEC-5 that many users might not realize. You'll need to be able to run NEC-5 to do the demonstration.
+
+In EZNEC Pro+, change the calculating engine to External NEC-5. Open the View Antenna display, and in the main window click the Loads line. You'll see that there are two parallel connected loads at the junction between wires 2 and 3, the locations being specified as being at end 1 of wire 3. Click Src Dat and write down the impedance (I see 114.5 + j21.1 ohms).
+
+Next, change the Specified Pos. of the two loads to Wire 2, 100% from end 1. You can see in the View Antenna display that they haven't moved -- they're at the same junction of wires 2 and 3. Click Src Dat and note that the impedance hasn't changed. Parallel connected loads are, as the connection implies, connected in parallel. You can verify this by deleting one and changing the other to the parallel resistance of 66.67 ohms and seeing the same source impedance.
+
+Undo the change in value and the deletion to restore both loads at wire 3, 0% from end 1.
+
+Now change the position of only one of the loads to wire 2, 100% from end 1 and note they're still at the same place in the View Antenna display. Click Src Dat, and. . . what the. . ? You'll see a much larger source impedance (I see 195.3 - j57.46 ohms). You can verify by deleting one and changing the other to 300 ohms that the two "parallel connected" loads are now in series! What happened?
+
+We need to change our concept of an insertion object being placed AT a segment or wire junction, to being placed ON A WIRE RIGHT NEXT TO A JUNCTION. That is, imagine breaking the wire a tiny distance away from the junction and inserting the object. So in our final configuration, the two loads weren't at the same place after all -- one was a tiny distance from the junction on one wire and the other load a tiny distance away on the other wire. Consequently, they're in series.
+
+This is actually necessary when objects are "on" segment junctions rather than in segment centers. Take a look at EZNEC example file VHFGP.ez with NEC-5 the selected calculating engine. Open the View Antenna display and check "Center Antenna Image" to see that the source is right at the junction of five wires. If you click Currents in the main window and/or look at the currents in the View Antenna display, you'll see that the vertical wire is getting the full one amp of current from one source terminal while the current from the other is split among the four radials. (The Currents display shows a little less than one amp because the wire currents are reported at segment centers and the source current is at the segment junction where the source is located.) If the source was really "at" the junction, all five should get just some fraction of the one amp. Visualizing the source as being IN wire 5 (as you can see its position is specified) will let you understand the behavior.
+
+And as a matter of interest, the reason the vertical wire is wire 5 rather than, say, 1, is that this model dates clear back to the MININEC-based ELNEC program. MININEC also places objects on junctions (called "pulses") so also has to have a convention to declare which wire an object at a multiple wire junction is actually on. Its convention is that the object (e.g., source) acts like it's placed in the highest numbered wire of those connected to the junction. In NEC-5, the "favored" wire is the one in the object's position declaration.
+
+Roy Lewallen, W7EL

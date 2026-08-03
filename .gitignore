@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# Engine build artifacts
+engine/build/
+*.o
+*.out
+
+# Reference materials not tracked in git (large binaries / upstream clones / derived text)
+reference/install/
+reference/upstream/
+reference/*.exe
+reference/manual.txt
+reference/toc.txt
+reference/cfg.log

@@ -1,0 +1,3 @@
+	Dipole1
+
+This is a plain dipole in free space, about the simplest antenna you're likely to model. The frequency is 299.7+ MHz (selected by entering '0' for the frequency), at which a wavelength is one meter. The antenna dimensions, in meters, are therefore also the dimensions in wavelengths. Note that this antenna, exactly a half wavelength long, is greater than a resonant length, as indicated by the positive feedpoint reactance (seen by clicking the Control Center Src Dat [Source Data] action button. A resonant "half-wave" antenna is somewhat shorter than 0.5 wavelength, the amount depending on its diameter.

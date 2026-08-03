@@ -1,0 +1,3 @@
+	LogPerTL
+
+This is the same antenna as LogPer but using transmission line models for the interelement feed. It shows quite a bit more gain than LogPer at the example frequency. After running this model, note the maximum gain. Then change the plot type to 3D and note that Average Gain is very close to 1 (0 dB). This indicates a good source placement, unlike the LogPer model. See the LogPer Antenna Notes file LogPer.txt for interesting information about the comparison and the value of the Average Gain feature.

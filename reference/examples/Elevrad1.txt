@@ -1,0 +1,3 @@
+	ElevRad1
+
+This illustrates a vertical antenna with elevated radial system. At 0.000109 wavelength, the height is about as low as EZNEC can model accurately. This file won't give accurate results, however. Because of the low height, segment length tapering must be used, and the source placement changed, as described in the EZNEC manual. (See "Elevated Radial Systems".)

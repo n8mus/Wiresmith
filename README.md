@@ -1,0 +1,31 @@
+# ezenec (working title)
+
+A native Linux antenna modeling application targeting **full functional parity with
+EZNEC Pro/2+ v7.0** (Roy Lewallen W7EL's Windows antenna modeler, freeware since 2022,
+closed source), followed by an AI-driven, goal-oriented design-automation layer.
+
+**Not affiliated with or endorsed by Roy Lewallen. EZNEC® is a registered trademark of
+Roy W. Lewallen.** This is an independent clean-room reimplementation built on the
+public-domain NEC-2 method-of-moments code and the GPL nec2c/xnec2c lineage.
+
+See [PROJECT_OUTLINE.md](PROJECT_OUTLINE.md) for the complete deep-dive and phase plan.
+
+## Layout
+```
+engine/          C computation engine: libezcalc + ezcalc CLI (Phase 1)
+ezenec/          Python package: model layer, file I/O, GUI (PySide6)
+tests/           pytest suite: analytic checks, NEC decks, golden fixtures vs real EZNEC
+scripts/         setup helpers (Arch packages, Wine+EZNEC install)
+reference/       EZNEC v7 manual, installer payload, 54 example models (test corpus)
+```
+
+## Setup (Arch Linux)
+```
+bash scripts/arch-setup-packages.sh   # one-time, needs sudo: wine, openblas, etc.
+python3 -m venv .venv && .venv/bin/pip install -e . pytest
+bash scripts/setup-wine-eznec.sh      # installs real EZNEC under Wine for golden data
+.venv/bin/pytest                      # run tests
+```
+
+## License
+GPL-2.0 (required by the nec2c-derived engine core). See [LICENSE](LICENSE).

@@ -1,0 +1,3 @@
+	20m5ElYa
+
+This is a high-performance, real-life 20 meter Yagi design. It's from the ARRL Antenna Book, 17th Edition, p. 11-19, model 520- 40.YAG. EZNEC's stepped-diameter correction comes into play with this one to give very good results. The antenna was created by describing one element. Then the element of 11 wires was copied five times. Using the Group Edit feature, the X coordinate of each 11-wire element was changed with one command to get the proper spacing. Finally, the end "wires" of each element were adjusted to the proper lengths.

@@ -1,0 +1,1 @@
+Like example file CardTL.EZ, this is an example of a two element cardioid array fed with an all-transmission line "simplest" feed system. The design of this feed system is described in Chapter 8 of the 21st Edition of the ARRL Antenna Book.
