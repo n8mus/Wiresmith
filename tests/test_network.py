@@ -13,7 +13,9 @@ import subprocess
 import pytest
 
 from ezenec import necout
-from ezenec.network import C_M_MHZ, NEPERS_PER_DB, TransmissionLine, Transformer
+from ezenec.network import (
+    C_M_MHZ, NEPERS_PER_DB, Branch, LNetwork, TransmissionLine, Transformer,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 EZCALC = ROOT / "engine/build/ezcalc"
@@ -114,6 +116,51 @@ def _two_wire_deck(freq: float, connector: str, tmp_path: pathlib.Path) -> compl
     return necout.input_impedance((tmp_path / "n.out").read_text())
 
 
+# ---- L-network branch and two-port validation ----
+
+def test_branch_impedances():
+    f = 14.0
+    w = 2 * math.pi * f * 1e6
+    # fixed R+jX
+    assert Branch("rx", r=25, x=-40).impedance(f) == complex(25, -40)
+    # series L,C: Z = jwL + 1/(jwC)
+    z = Branch("series", l=1e-6, c=100e-12).impedance(f)
+    assert z == pytest.approx(complex(0, w * 1e-6 - 1 / (w * 100e-12)))
+    # parallel L,C: Y = 1/(jwL) + jwC
+    y_expected = 1 / (1j * w * 1e-6) + 1j * w * 100e-12
+    assert Branch("parallel", l=1e-6, c=100e-12).impedance(f) == pytest.approx(1 / y_expected)
+    # a zero component drops out (series r=0 -> short, not open)
+    assert Branch("series", l=1e-6).impedance(f) == pytest.approx(complex(0, w * 1e-6))
+
+
+def test_lnetwork_matches_analytic():
+    """Zin = Zseries + (Zshunt ∥ Zload) from the NT-card Y-parameters."""
+    f = 14.0
+    series = Branch("series", l=0.49e-6)      # inductive series arm
+    shunt = Branch("series", c=197e-12)        # capacitive shunt arm
+    load = complex(100.0, 0.0)
+    zs = series.impedance(f)
+    zsh = shunt.impedance(f)
+    z_expected = zs + (zsh * load) / (zsh + load)   # series + (shunt ∥ load)
+    zin = LNetwork(series, shunt).yparams(f).input_impedance(load)
+    assert zin == pytest.approx(z_expected, rel=1e-9)
+
+
+def test_lnetwork_lowpass_match_25_to_100():
+    """A lowpass L-network (series L, shunt C) matches 100 ohm down to ~25 ohm."""
+    f = 14.0
+    w = 2 * math.pi * f * 1e6
+    r_in, r_load = 25.0, 100.0
+    q = math.sqrt(r_load / r_in - 1.0)
+    x_series = q * r_in       # series reactance on the low-R side
+    x_shunt = r_load / q      # shunt reactance on the high-R side
+    series = Branch("series", l=x_series / w)          # +jX_series
+    shunt = Branch("series", c=1.0 / (w * x_shunt))    # -jX_shunt (capacitor)
+    zin = LNetwork(series, shunt).yparams(f).input_impedance(complex(r_load, 0))
+    assert zin.real == pytest.approx(r_in, rel=1e-6)
+    assert abs(zin.imag) < 1e-6
+
+
 @needs_ezcalc
 def test_nt_card_matches_native_tl_lossless(tmp_path):
     """ezcalc must consume our computed NT card identically to its native TL card
@@ -126,3 +173,17 @@ def test_nt_card_matches_native_tl_lossless(tmp_path):
     z_nt = _two_wire_deck(freq, nt.card(1, 3, 2, 3), tmp_path)
 
     assert abs(z_nt - z_native) / abs(z_native) < 1e-6, f"{z_nt} vs {z_native}"
+
+
+@needs_ezcalc
+def test_lnetwork_nt_card_consumed_by_engine(tmp_path):
+    """ezcalc accepts an L-network NT card and the feedpoint Z shifts sensibly
+    from the bare (network-removed) case — confirms the L-network NT path runs."""
+    freq = 14.0
+    lnet = LNetwork(Branch("series", l=0.49e-6), Branch("series", c=197e-12))
+    z_with = _two_wire_deck(freq, lnet.yparams(freq).card(1, 3, 2, 3), tmp_path)
+    # a very-high-impedance series arm ~ no coupling, as a baseline
+    z_open = _two_wire_deck(freq, LNetwork(Branch("rx", r=1e12), Branch("rx", r=1e12))
+                            .yparams(freq).card(1, 3, 2, 3), tmp_path)
+    assert cmath.isfinite(z_with) and z_with != 0
+    assert abs(z_with - z_open) > 1.0  # the L network measurably changes the feedpoint

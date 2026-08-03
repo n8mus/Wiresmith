@@ -114,3 +114,70 @@ class Transformer:
         if self.reversed:
             y12 = -y12
         return NTCard(y11, y12, y22)
+
+
+@dataclass(frozen=True)
+class Branch:
+    """One branch of an L network (or an EZNEC load), impedance vs frequency.
+
+    kind:
+      "rx"       — fixed R + jX, frequency-independent
+      "series"   — R, L, C in series; a zero value shorts that component out
+      "parallel" — R, L, C in parallel; a zero value opens (removes) that one
+      "trap"     — capacitor in parallel with a lossy inductor (R series L)
+    R, X in ohms; L in henries; C in farads. Per EZNEC, "0 means the component
+    is missing", which is a short in a series branch and an open in a parallel
+    branch — handled by simply omitting a zero term.
+    """
+
+    kind: str
+    r: float = 0.0
+    l: float = 0.0
+    c: float = 0.0
+    x: float = 0.0
+
+    def impedance(self, freq_mhz: float) -> complex:
+        w = 2.0 * math.pi * freq_mhz * 1e6
+        if self.kind == "rx":
+            return complex(self.r, self.x)
+        if self.kind == "series":
+            z = complex(self.r, 0.0)
+            if self.l:
+                z += 1j * w * self.l
+            if self.c:
+                z += 1.0 / (1j * w * self.c)
+            return z
+        if self.kind == "parallel":
+            y = 0j
+            if self.r:
+                y += 1.0 / self.r
+            if self.l:
+                y += 1.0 / (1j * w * self.l)
+            if self.c:
+                y += 1j * w * self.c
+            return complex(math.inf) if y == 0 else 1.0 / y
+        if self.kind == "trap":
+            z_ind = complex(self.r, w * self.l)  # lossy inductor
+            y = 1j * w * self.c + (1.0 / z_ind if z_ind != 0 else 0j)
+            return complex(math.inf) if y == 0 else 1.0 / y
+        raise ValueError(f"unknown branch kind {self.kind!r}")
+
+
+def _admittance(z: complex) -> complex:
+    return 0j if cmath.isinf(z) else 1.0 / z
+
+
+@dataclass(frozen=True)
+class LNetwork:
+    """EZNEC L network: a series branch between the two ports and a shunt branch
+    across port 2. Zin(port 1) = Zseries + (Zshunt ∥ Zload):
+        Y11 = Ys,  Y12 = Y21 = -Ys,  Y22 = Ys + Ysh   (Ys=1/Zseries, Ysh=1/Zshunt)
+    """
+
+    series: Branch
+    shunt: Branch
+
+    def yparams(self, freq_mhz: float) -> NTCard:
+        ys = _admittance(self.series.impedance(freq_mhz))
+        ysh = _admittance(self.shunt.impedance(freq_mhz))
+        return NTCard(ys, -ys, ys + ysh)

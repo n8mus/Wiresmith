@@ -23,6 +23,17 @@ z2 on port 2 presents z1 on port 1 (Zin = t²·Zload + r). A small series
 resistance r regularizes the otherwise-singular ideal-transformer Y-matrix, as
 the EZNEC manual describes ("small resistance in series with each winding").
 
+## L network
+A series branch between the ports and a shunt branch across port 2, so
+Zin = Zseries + (Zshunt ∥ Zload):  Y11 = Ys, Y12 = Y21 = −Ys, Y22 = Ys + Ysh.
+Each branch (`Branch`) is a frequency-dependent impedance in one of EZNEC's load
+forms — fixed R+jX, series RLC, parallel RLC, or trap (C ∥ lossy L) — with the
+EZNEC "0 = component missing" rule (short in a series branch, open in a parallel
+branch). The same `Branch` model will drive EZNEC loads in Phase 5.
+Validated: NT-card Zin equals the analytic series+(shunt∥load); a lowpass L
+(series L, shunt C) matches 100 → 25 ohm exactly; ezcalc consumes the L-network
+NT card.
+
 ## Validation (`tests/test_network.py`)
 - **Analytic** (authoritative — this is the exact model EZNEC uses):
   NT-card Zin equals the loaded-line `Z0(ZL+Z0·tanh γl)/(Z0+ZL·tanh γl)` formula
