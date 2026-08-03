@@ -151,3 +151,44 @@ def test_lossy_tl_matches_eznec(tmp_path):
     deck = necdeck.generate(m).replace("RP 0 1 361 1000 90 0 0 1", "XQ")
     z = necout.input_impedance(_run(deck, tmp_path))
     assert abs(z - z_eznec) / abs(z_eznec) < 0.005, f"{z} vs {z_eznec}"
+
+
+# ---------- network blocks round-trip (transformers, L-nets, virtual segs) ----------
+
+@needs_corpus
+@pytest.mark.parametrize("name", [
+    "4Square L Network Feed ARRL Example.ez",
+    "4Square L Network Feed With Z Matching.ez",
+    "Cardioid L Network Feed ARRL Example.ez",
+])
+def test_network_blocks_round_trip(name, tmp_path):
+    m = ezfile.read(str(EXAMPLES / name))
+    assert m.lnets and (m.n_virtual > 0)          # these models exercise the blocks
+    p = tmp_path / "rt.ez"
+    ezfile.write(m, str(p))
+    m2 = ezfile.read(str(p))
+    assert len(m2.transformers) == len(m.transformers)
+    assert len(m2.lnets) == len(m.lnets)
+    assert m2.vseg_segments == m.vseg_segments
+    a, b = m.lnets[0], m2.lnets[0]
+    assert a.kind == b.kind and a.b1_cfg == b.b1_cfg
+    assert a.b1_l == pytest.approx(b.b1_l) and a.b1_c == pytest.approx(b.b1_c)
+
+
+@needs_corpus
+def test_transformer_block_round_trip(tmp_path):
+    m = ezfile.read(str(EXAMPLES / "4Square L Network Feed With Z Matching.ez"))
+    assert m.transformers
+    p = tmp_path / "x.ez"
+    ezfile.write(m, str(p))
+    x = ezfile.read(str(p)).transformers[0]
+    assert x.p1_z == pytest.approx(m.transformers[0].p1_z)
+    assert x.p2_z == pytest.approx(m.transformers[0].p2_z)
+
+
+@needs_corpus
+def test_native_40byte_sweep_block_tolerated():
+    """EZNEC's own files carry a 40-byte block 11 (not AutoEZ's 340); the reader
+    must skip it by header length, not choke."""
+    m = ezfile.read(str(EXAMPLES / "4Square L Network Feed ARRL Example.ez"))
+    assert m.freq_mhz == pytest.approx(7.15)  # parses past the native sweep block

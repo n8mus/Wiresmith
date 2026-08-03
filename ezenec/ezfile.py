@@ -125,6 +125,40 @@ class TransLine:
 
 
 @dataclass
+class Transformer:
+    """Ideal transformer: two ports, each (wire, percent) + port impedance."""
+    p1_wire: int
+    p1_pct: float
+    p2_wire: int
+    p2_pct: float
+    p1_z: float = 50.0
+    p2_z: float = 50.0
+
+
+@dataclass
+class LNetwork:
+    """L network: port1 (series-branch side), port2 (shunt across).
+    kind 'Z': branches are fixed R+jX; kind 'RLC': R/L/C + config S/P/T."""
+    p1_wire: int
+    p1_pct: float
+    p2_wire: int
+    p2_pct: float
+    kind: str = "Z"
+    b1_z: complex = 0j
+    b2_z: complex = 0j
+    b1_r: float = 0.0
+    b1_l: float = 0.0
+    b1_c: float = 0.0
+    b1_f: float = 0.0
+    b1_cfg: str = "S"
+    b2_r: float = 0.0
+    b2_l: float = 0.0
+    b2_c: float = 0.0
+    b2_f: float = 0.0
+    b2_cfg: str = "S"
+
+
+@dataclass
 class Medium:
     sigma: float
     epsr: float
@@ -144,12 +178,20 @@ class Model:
     sources: list[Source] = field(default_factory=list)
     loads: list[Load] = field(default_factory=list)
     tlines: list[TransLine] = field(default_factory=list)
+    transformers: list[Transformer] = field(default_factory=list)
+    lnets: list[LNetwork] = field(default_factory=list)
+    lnettype: str = "Z"
+    virtual_wire: int | None = None      # wire number acting as virtual-segment host
+    vseg_segments: list[int] = field(default_factory=list)  # seg no. per V in file order
+    insulation: list[tuple[float, float, float]] = field(default_factory=list)  # per wire
     wire_rho: float = 0.0      # resistivity (0 = lossless)
     wire_mu: float = 1.0
     n_virtual: int = 0
     units: str = "M"           # display only; file values are metres
     ltype: str = "Z"
     pstep: float = 1.0
+    pangle: float = 0.0
+    ptype: str = "A"
     raw_header: dict = field(default_factory=dict)  # full parsed header
 
 
@@ -174,6 +216,8 @@ def read(path: str) -> Model:
         units=_s(h["units"]),
         ltype=_s(h["ltype"]),
         pstep=h["pstep"],
+        pangle=h["pangle"],
+        ptype=_s(h["ptype"]) if _s(h["ptype"]) in "AE3" else "A",
         raw_header={k: (v.decode("latin1", "replace") if isinstance(v, bytes) else v)
                     for k, v in h.items()},
     )
@@ -240,6 +284,48 @@ def read(path: str) -> Model:
         elif btype == 13:
             rho, mu = struct.unpack_from("<ff", data, pos + _BH.size)
             m.wire_rho, m.wire_mu = rho, mu
+        elif btype == 12:  # per-wire insulation records (DielC, Thk, LTan)
+            p = pos + _BH.size
+            m.insulation = [struct.unpack_from("<fff", data, p + 12 * i)
+                            for i in range(nof)]
+        elif btype == 15 and nof > 0:  # transformers, column-major w/ dummy rows
+            pa = pos + _BH.size + 8               # skip dummy 15a
+            pb = pos + _BH.size + (nof + 1) * 8 + 8
+            pc = pos + _BH.size + (nof + 1) * 16 + 8
+            for i in range(nof):
+                w1, w2 = struct.unpack_from("<ll", data, pa + 8 * i)
+                q1, q2 = struct.unpack_from("<ff", data, pb + 8 * i)
+                z1, z2 = struct.unpack_from("<ff", data, pc + 8 * i)
+                m.transformers.append(Transformer(w1, q1, w2, q2, z1, z2))
+        elif btype == 17 and nof > 0:  # L networks: a,b,c[,d,e,f] columns
+            lnettype = m.raw_header.get("lnettype", "Z")
+            m.lnettype = lnettype if lnettype in ("Z", "R") else "Z"
+            base = pos + _BH.size
+            pa = base + 8
+            pb = base + (nof + 1) * 8 + 8
+            pc = base + (nof + 1) * 16 + 16
+            for i in range(nof):
+                w1, w2 = struct.unpack_from("<ll", data, pa + 8 * i)
+                q1, q2 = struct.unpack_from("<ff", data, pb + 8 * i)
+                ln = LNetwork(w1, q1, w2, q2, kind="Z" if m.lnettype == "Z" else "RLC")
+                if m.lnettype == "Z":
+                    r1, x1, r2, x2 = struct.unpack_from("<ffff", data, pc + 16 * i)
+                    ln.b1_z, ln.b2_z = complex(r1, x1), complex(r2, x2)
+                else:
+                    pe = base + (nof + 1) * 32 + 4 + 32
+                    pf = base + (nof + 1) * 64 + 4 + 2
+                    (ln.b1_r, ln.b2_r, ln.b1_l, ln.b2_l, ln.b1_c, ln.b2_c,
+                     ln.b1_f, ln.b2_f) = struct.unpack_from("<8f", data, pe + 32 * i)
+                    c1, c2 = struct.unpack_from("<1s1s", data, pf + 2 * i)
+                    ln.b1_cfg = _s(c1) if _s(c1) in "SPT" else "S"
+                    ln.b2_cfg = _s(c2) if _s(c2) in "SPT" else "S"
+                m.lnets.append(ln)
+        elif btype == 18 and nof > 0:  # virtual segments: VWnr once, then segs
+            p = pos + _BH.size
+            m.virtual_wire = struct.unpack_from("<l", data, p)[0]
+            m.vseg_segments = [struct.unpack_from("<l", data, p + 4 + 4 * i)[0]
+                               for i in range(nof)]
+            m.n_virtual = nof
         pos += blen
     return m
 
@@ -271,18 +357,19 @@ def write(model: Model, path: str,
     hdr = dict.fromkeys(_T1_FIELDS, 0)
     hdr.update(
         maxmwsl=maxmwsl, nm=nm, bdrytype=m.bdrytype.encode()[:1] or b"R",
-        fmhz=m.freq_mhz, oldptype=b"A", pangle=0.0, pstep=m.pstep,
+        fmhz=m.freq_mhz, oldptype=m.ptype.encode()[:1], pangle=m.pangle, pstep=m.pstep,
         title=m.title[:30].ljust(30).encode("latin1"),
         nw=len(m.wires), nsrc=len(m.sources), nl=len(m.loads),
         gtype=m.ground.encode()[:1], nr=0, rdia=0.0, rdiaga=-1,
         ck=MAGIC_CK, units=b"M", prange=b"F", oldppol=b"T", ordb=1304.0,
         pstart=0.0, pend=360.0, oldltype=b"Z", gwdist=0.0, gwz=0.0,
-        lnettype=b"Z", analres=m.pstep, refdb=0.0,
+        lnettype=m.lnettype.encode()[:1] or b"Z", analres=m.pstep, refdb=0.0,
         wrho=m.wire_rho, wmu=m.wire_mu, np=0, arrayfiles=0, swrz0=75.0,
         vercode=49, diaunits=b"L", ltype=m.ltype.encode()[:1], ppol=1,
-        nt=len(m.tlines), ptype=b"A", ganal=m.ganal.encode()[:1] or b"H",
+        nt=len(m.tlines), ptype=m.ptype.encode()[:1], ganal=m.ganal.encode()[:1] or b"H",
         zsum=0.0, visum=0.0, dbsum=0.0, pstep3d=5.0, miscflags=0,
-        pgmvercode=50000200, linrange=40.0, nx=0, nn=0, nlnet=0,
+        pgmvercode=50000200, linrange=40.0, nx=len(m.transformers), nn=0,
+        nlnet=len(m.lnets),
         nvirt=m.n_virtual, reserved=b"\0" * 10,
     )
     out = bytearray(_T1.pack(*(hdr[f] for f in _T1_FIELDS)))
@@ -344,6 +431,64 @@ def write(model: Model, path: str,
             out += struct.pack("<f", t.loss_db_per_m)
         for t in m.tlines:
             out += struct.pack("<f", t.loss_freq_mhz)
+
+    if m.insulation:
+        n = len(m.wires)
+        out += _BH.pack(12, 11 + n * 12, 1, n)
+        for i in range(n):
+            d, t, lt = m.insulation[i] if i < len(m.insulation) else (1.0, 0.0, 0.0)
+            out += struct.pack("<fff", d, t, lt)
+
+    if m.wire_rho > 0.0:
+        out += _BH.pack(13, 11 + 8, 1, 1)
+        out += struct.pack("<ff", m.wire_rho, m.wire_mu)
+
+    if m.transformers:
+        nx = len(m.transformers)
+        out += _BH.pack(15, 11 + (nx + 1) * 24, 1, nx)
+        out += struct.pack("<ll", 0, 0)
+        for t in m.transformers:
+            out += struct.pack("<ll", t.p1_wire, t.p2_wire)
+        out += struct.pack("<ff", 0.0, 0.0)
+        for t in m.transformers:
+            out += struct.pack("<ff", t.p1_pct, t.p2_pct)
+        out += struct.pack("<ff", 0.0, 0.0)
+        for t in m.transformers:
+            out += struct.pack("<ff", t.p1_z, t.p2_z)
+
+    if m.lnets:
+        nn = len(m.lnets)
+        if m.lnettype == "Z":
+            out += _BH.pack(17, 11 + (nn + 1) * 32 + 4, 1, nn)
+        else:
+            out += _BH.pack(17, 11 + (nn + 1) * 66 + 4, 1, nn)
+        out += struct.pack("<ll", 0, 0)
+        for ln in m.lnets:
+            out += struct.pack("<ll", ln.p1_wire, ln.p2_wire)
+        out += struct.pack("<ff", 0.0, 0.0)
+        for ln in m.lnets:
+            out += struct.pack("<ff", ln.p1_pct, ln.p2_pct)
+        out += struct.pack("<ffff", 0.0, 0.0, 0.0, 0.0)
+        for ln in m.lnets:
+            out += struct.pack("<ffff", ln.b1_z.real, ln.b1_z.imag,
+                               ln.b2_z.real, ln.b2_z.imag)
+        out += struct.pack("<l", 0)  # 17d
+        if m.lnettype != "Z":
+            out += struct.pack("<8f", *([0.0] * 8))
+            for ln in m.lnets:
+                out += struct.pack("<8f", ln.b1_r, ln.b2_r, ln.b1_l, ln.b2_l,
+                                   ln.b1_c, ln.b2_c, ln.b1_f, ln.b2_f)
+            out += struct.pack("<1s1s", b"S", b"S")
+            for ln in m.lnets:
+                out += struct.pack("<1s1s", ln.b1_cfg.encode()[:1],
+                                   ln.b2_cfg.encode()[:1])
+
+    if m.vseg_segments and m.virtual_wire:
+        nv = len(m.vseg_segments)
+        out += _BH.pack(18, 11 + 4 + nv * 4, 1, nv)
+        out += struct.pack("<l", m.virtual_wire)
+        for s in m.vseg_segments:
+            out += struct.pack("<l", s)
 
     with open(path, "wb") as f:
         f.write(out)

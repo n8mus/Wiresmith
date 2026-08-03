@@ -24,7 +24,7 @@ import math
 
 from .convention import rms_to_peak
 from .ezfile import Model, _seg_for_pct
-from .network import Branch, TransmissionLine, shunt_load
+from .network import Branch, LNetwork, TransmissionLine, Transformer, shunt_load
 
 AWG_BASE_M = 0.005 * 0.0254  # AWG 36 reference diameter in inches -> m formula
 
@@ -52,19 +52,20 @@ def generate(m: Model, rp_card: str = "RP 0 1 361 1000 90 0 0 1") -> str:
         )
 
     post = []  # EX/NT/LD cards after geometry/ground/frequency
-    isrc_tag = None
+    isrc_count = 0
 
     def isrc_wire_tag() -> int:
-        nonlocal isrc_tag, ntags
-        if isrc_tag is None:
-            ntags += 1
-            isrc_tag = ntags
-            p = _ISRC_POS
-            lines.append(
-                f"GW {isrc_tag} 3 {p} {p} {p} {p + _ISRC_LEN} {p + _ISRC_LEN} "
-                f"{p + _ISRC_LEN} 0.00211121"
-            )
-        return isrc_tag
+        """A separate distant wire per current source (parallel gyrators
+        must not share a segment)."""
+        nonlocal isrc_count, ntags
+        ntags += 1
+        isrc_count += 1
+        p = _ISRC_POS + 10.0 * isrc_count
+        lines.append(
+            f"GW {ntags} 3 {p} {p} {p} {p + _ISRC_LEN} {p + _ISRC_LEN} "
+            f"{p + _ISRC_LEN} 0.00211121"
+        )
+        return ntags
 
     for s in m.sources:
         if s.stype in ("W", "J"):
@@ -115,6 +116,25 @@ def generate(m: Model, rp_card: str = "RP 0 1 361 1000 90 0 0 1") -> str:
         else:
             z0 = -t.z0 if t.reversed else t.z0
             post.append(f"TL {t.wnr1} {s1} {t.wnr2} {s2} {z0:.4f} {phys / t.vf:.6f}")
+
+    for x in m.transformers:
+        s1 = _seg_for_pct(x.p1_pct, m.wires[x.p1_wire - 1].segments)
+        s2 = _seg_for_pct(x.p2_pct, m.wires[x.p2_wire - 1].segments)
+        nt = Transformer(z1=x.p1_z, z2=x.p2_z).yparams()
+        post.append(nt.card(x.p1_wire, s1, x.p2_wire, s2))
+
+    for ln in m.lnets:
+        s1 = _seg_for_pct(ln.p1_pct, m.wires[ln.p1_wire - 1].segments)
+        s2 = _seg_for_pct(ln.p2_pct, m.wires[ln.p2_wire - 1].segments)
+        cfg = {"S": "series", "P": "parallel", "T": "trap"}
+        if ln.kind == "Z":
+            b1 = Branch("rx", r=ln.b1_z.real, x=ln.b1_z.imag)
+            b2 = Branch("rx", r=ln.b2_z.real, x=ln.b2_z.imag)
+        else:
+            b1 = Branch(cfg[ln.b1_cfg], r=ln.b1_r, l=ln.b1_l, c=ln.b1_c)
+            b2 = Branch(cfg[ln.b2_cfg], r=ln.b2_r, l=ln.b2_l, c=ln.b2_c)
+        nt = LNetwork(b1, b2).yparams(m.freq_mhz)
+        post.append(nt.card(ln.p1_wire, s1, ln.p2_wire, s2))
 
     if m.ground == "F":
         lines.append("GE 0")
