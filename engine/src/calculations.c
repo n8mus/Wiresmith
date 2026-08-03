@@ -497,11 +497,21 @@ void intrp( double x, double y, complex double *f1,
 {
   static int ix, iy, ixs=-10, iys=-10, igrs=-10, ixeg=0, iyeg=0;
   static int nxm2, nym2, nxms, nyms, nd, ndp;
+#ifdef _OPENMP
+#pragma omp threadprivate(ix, iy, ixs, iys, igrs, ixeg, iyeg)
+#pragma omp threadprivate(nxm2, nym2, nxms, nyms, nd, ndp)
+#endif
   int nda[3]={11,17,9}, ndpa[3]={110,85,72};
   int jump;
   static double dx = 1., dy = 1., xs = 0., ys = 0., xz, yz;
+#ifdef _OPENMP
+#pragma omp threadprivate(dx, dy, xs, ys, xz, yz)
+#endif
   double xx, yy;
   static complex double a[4][4], b[4][4], c[4][4], d[4][4];
+#ifdef _OPENMP
+#pragma omp threadprivate(a, b, c, d)
+#endif
   complex double p1=CPLX_00, p2=CPLX_00, p3=CPLX_00, p4=CPLX_00;
   complex double fx1, fx2, fx3, fx4;
 

@@ -66,23 +66,46 @@ void cmset( int nrow, complex double *cm, double rkhx, int iexkx )
   if( i1 <= data.np)
 	ist= data.np- i1+2;
 
-  /* wire source loop */
+  /* wire source loop. One parallel region spans the whole loop: per-j
+     setup that writes shared state (trio/segj, load mods) runs in
+     'single' sections with their implicit barriers; cmww's source-segment
+     setup runs redundantly in every thread (it writes only threadprivate
+     dataj) and its observation loop is work-shared (orphaned omp for). */
   if( data.n != 0)
   {
+	const gwav_t gsrc = gwav; /* u/u2 from serial ground setup */
+#ifdef _OPENMP
+#pragma omp parallel private(j, i, ij, ipr, jss, zaj)
+#endif
+	{
+	gwav = gsrc;
+	dataj.rkh = rkhx;
+	dataj.iexk = iexkx;
+
 	for( j = 1; j <= data.n; j++ )
 	{
-	  trio(j);
-	  for( i = 0; i < segj.jsno; i++ )
+#ifdef _OPENMP
+#pragma omp single
+#endif
 	  {
-		ij= segj.jco[i];
-		segj.jco[i]=(( ij-1)/ data.np)* mp2+ ij;
-	  }
+		trio(j);
+		for( i = 0; i < segj.jsno; i++ )
+		{
+		  ij= segj.jco[i];
+		  segj.jco[i]=(( ij-1)/ data.np)* mp2+ ij;
+		}
+	  } /* omp single + implicit barrier */
 
 	  if( i1 <= in2)
 		cmww( j, i1, in2, cm, nrow, cm, nrow,1);
 
 	  if( im1 <= im2)
+	  {
+#ifdef _OPENMP
+#pragma omp single
+#endif
 		cmws( j, im1, im2, &cm[(ist-1)*nrow], nrow, cm, 1);
+	  }
 
 	  /* matrix elements modified by loading */
 	  if( zload.nload == 0)
@@ -95,15 +118,20 @@ void cmset( int nrow, complex double *cm, double rkhx, int iexkx )
 	  if( (ipr < 1) || (ipr > it) )
 		continue;
 
-	  zaj= zload.zarray[j-1];
-
-	  for( i = 0; i < segj.jsno; i++ )
+#ifdef _OPENMP
+#pragma omp single
+#endif
 	  {
-		jss= segj.jco[i];
-		cm[(jss-1)+(ipr-1)*nrow] -= ( segj.ax[i]+ segj.cx[i])* zaj;
-	  }
+		zaj= zload.zarray[j-1];
+		for( i = 0; i < segj.jsno; i++ )
+		{
+		  jss= segj.jco[i];
+		  cm[(jss-1)+(ipr-1)*nrow] -= ( segj.ax[i]+ segj.cx[i])* zaj;
+		}
+	  } /* omp single + implicit barrier */
 
 	} /* for( j = 1; j <= n; j++ ) */
+	} /* omp parallel */
 
   } /* if( n != 0) */
 
@@ -531,9 +559,8 @@ void cmws( int j, int i1, int i2, complex double *cm,
 void cmww( int j, int i1, int i2, complex double *cm,
 	int nr, complex double *cw, int nw, int itrp)
 {
-  int ipr, iprx, i, ij, jx;
-  double xi, yi, zi, ai, cabi, sabi, salpi;
-  complex double etk, ets, etc;
+  int ipr, iprx, i, jx;
+  double xi;
 
   /* set source segment parameters */
   jx = j;
@@ -655,21 +682,31 @@ void cmww( int j, int i1, int i2, complex double *cm,
 
   } /* if( dataj.iexk != 0) */
 
-  /* observation loop */
-  ipr=-1;
+  /* observation loop: each iteration writes a distinct row (normal fill)
+     or distinct column (transposed fill) of cm, so iterations are
+     independent. When called inside cmset's parallel region every thread
+     has run the (threadprivate) dataj source setup above; this orphaned
+     worksharing loop then splits the observation segments across the
+     team. Outside a parallel region it degenerates to the serial loop. */
+  {
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic,4)
+#endif
   for( i = i1-1; i < i2; i++ )
   {
-	ipr++;
-	ij= i-j;
-	xi= data.x[i];
-	yi= data.y[i];
-	zi= data.z[i];
-	ai= data.bi[i];
-	cabi= data.cab[i];
-	sabi= data.sab[i];
-	salpi= data.salp[i];
+	int obs = i-( i1-1);
+	int iobj= i-j;
+	double xi= data.x[i];
+	double yi= data.y[i];
+	double zi= data.z[i];
+	double ai= data.bi[i];
+	double cabi= data.cab[i];
+	double sabi= data.sab[i];
+	double salpi= data.salp[i];
+	complex double etk, ets, etc;
+	int k, kx;
 
-	efld( xi, yi, zi, ai, ij);
+	efld( xi, yi, zi, ai, iobj);
 
 	etk= dataj.exk* cabi+ dataj.eyk* sabi+ dataj.ezk* salpi;
 	ets= dataj.exs* cabi+ dataj.eys* sabi+ dataj.ezs* salpi;
@@ -677,44 +714,39 @@ void cmww( int j, int i1, int i2, complex double *cm,
 
 	/* fill matrix elements. element locations */
 	/* determined by connection data. */
-
-	/* normal fill */
-	if( itrp == 0)
+	if( itrp == 0) /* normal fill */
 	{
-	  for( ij = 0; ij < segj.jsno; ij++ )
+	  for( k = 0; k < segj.jsno; k++ )
 	  {
-		jx = segj.jco[ij]-1;
-		cm[ipr+jx*nr] += etk* segj.ax[ij]+ ets* segj.bx[ij]+ etc* segj.cx[ij];
+		kx = segj.jco[k]-1;
+		cm[obs+kx*nr] += etk* segj.ax[k]+ ets* segj.bx[k]+ etc* segj.cx[k];
 	  }
-	  continue;
 	}
-
-	/* transposed fill */
-	if( itrp != 2)
+	else if( itrp != 2) /* transposed fill */
 	{
-	  for( ij = 0; ij < segj.jsno; ij++ )
+	  for( k = 0; k < segj.jsno; k++ )
 	  {
-		jx= segj.jco[ij]-1;
-		cm[jx+ipr*nr] += etk* segj.ax[ij]+ ets* segj.bx[ij]+ etc* segj.cx[ij];
+		kx= segj.jco[k]-1;
+		cm[kx+obs*nr] += etk* segj.ax[k]+ ets* segj.bx[k]+ etc* segj.cx[k];
 	  }
-	  continue;
 	}
-
-	/* trans. fill for c(ww) - test for elements for d(ww)prime.  (=cw) */
-	for( ij = 0; ij < segj.jsno; ij++ )
+	else /* trans. fill for c(ww) - test for elements for d(ww)prime. (=cw) */
 	{
-	  jx= segj.jco[ij]-1;
-	  if( jx < nr)
-		cm[jx+ipr*nr] += etk* segj.ax[ij]+ ets* segj.bx[ij]+ etc* segj.cx[ij];
-	  else
+	  for( k = 0; k < segj.jsno; k++ )
 	  {
-		jx -= nr;
-		cw[jx*ipr*nw] += etk* segj.ax[ij]+ ets* segj.bx[ij]+ etc* segj.cx[ij];
+		kx= segj.jco[k]-1;
+		if( kx < nr)
+		  cm[kx+obs*nr] += etk* segj.ax[k]+ ets* segj.bx[k]+ etc* segj.cx[k];
+		else
+		{
+		  kx -= nr;
+		  cw[kx*obs*nw] += etk* segj.ax[k]+ ets* segj.bx[k]+ etc* segj.cx[k];
+		}
 	  }
-
-	} /* for( ij = 0; ij < segj.jsno; ij++ ) */
+	}
 
   } /* for( i = i1-1; i < i2; i++ ) */
+  }
 
   return;
 }

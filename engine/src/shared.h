@@ -53,6 +53,12 @@ extern smat_t smat;
 /* common  /tmi/ */
 extern tmi_t tmi;
 
+/* Per-thread scratch for the OpenMP-parallel matrix fill (see cmww):
+   these are written throughout the efld/sflds/intx call tree. */
+#ifdef _OPENMP
+#pragma omp threadprivate(dataj, gwav, incom, tmi)
+#endif
+
 /* common  /vsorc/ */
 extern vsorc_t vsorc;
 

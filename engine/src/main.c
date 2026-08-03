@@ -37,6 +37,17 @@ static void sig_handler( int signal );
 
 int main( int argc, char **argv )
 {
+#ifdef __linux__
+  /* GOMP's default active spin-wait wastes cores at the many fill barriers
+     (10x wall-time penalty measured). libgomp reads OMP_WAIT_POLICY before
+     main() runs, so set it and re-exec once if the user hasn't chosen. */
+  if( getenv("OMP_WAIT_POLICY") == NULL )
+  {
+	setenv("OMP_WAIT_POLICY", "passive", 1);
+	execv("/proc/self/exe", argv);
+	/* if execv fails just continue with default policy */
+  }
+#endif
   char infile[4096] = "", otfile[4096] = "";
   char ain[3], line_buf[LINE_LEN];
 

@@ -28,6 +28,9 @@
 
 /*common  /tmh/ */
 static tmh_t tmh;
+#ifdef _OPENMP
+#pragma omp threadprivate(tmh)
+#endif
 
 /*-------------------------------------------------------------------*/
 

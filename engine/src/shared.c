@@ -53,6 +53,9 @@ smat_t smat;
 
 /* common  /tmi/ */
 tmi_t tmi;
+#ifdef _OPENMP
+#pragma omp threadprivate(dataj, gwav, incom, tmi)
+#endif
 
 /* common  /vsorc/ */
 vsorc_t vsorc;

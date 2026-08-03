@@ -11,4 +11,5 @@ add_executable(ezcalc
 )
 target_compile_definitions(ezcalc PRIVATE "PACKAGE_STRING=\"ezcalc 0.1.0\"")
 target_compile_options(ezcalc PRIVATE -O2 -Wall)
-target_link_libraries(ezcalc m lapacke openblas)
+find_package(OpenMP REQUIRED COMPONENTS C)
+target_link_libraries(ezcalc m lapacke openblas OpenMP::OpenMP_C)
