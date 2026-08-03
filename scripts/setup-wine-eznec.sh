@@ -1,9 +1,9 @@
 #!/bin/bash
-# Install EZNEC Pro/2+ v7 into a dedicated 32-bit Wine prefix (no sudo needed).
-# The GUI is a 32-bit VB6 app; vb6run provides the MSVBVM60 runtime.
+# Install EZNEC Pro/2+ v7 into a dedicated Wine prefix (no sudo needed).
+# The GUI is a 32-bit VB6 app; wine 11+ runs it via wow64 in a 64-bit prefix
+# (WINEARCH=win32 is no longer supported). vb6run provides the MSVBVM60 runtime.
 set -e
 export WINEPREFIX="$HOME/.wine-eznec"
-export WINEARCH=win32
 export WINEDLLOVERRIDES="mscoree,mshtml="
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
