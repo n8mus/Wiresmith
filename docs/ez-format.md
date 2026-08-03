@@ -1,61 +1,69 @@
-# .EZ file format — reverse engineering notes
+# .EZ file format — authoritative layout
 
-Working notes from binary analysis of the 54-model corpus in `reference/examples/`
-(EZNEC-shipped examples, saved by various EZNEC versions 1996–2022). All values
-little-endian. Confirmed = holds across the whole corpus; hypothesis = needs
-save-diff testing against real EZNEC under Wine.
+Implemented in `ezenec/ezfile.py` (reader + writer). Derived from AutoEZ's VBA
+(ReadWriteEZ module, ac6la.com — AutoEZ writes .ez files EZNEC reads), verified
+against the 54-model corpus (28/28 distinct files parse; known models match
+their documented values) and end-to-end: our writer's files are accepted and
+computed by EZNEC itself.
 
-## Header (confirmed)
-| Offset | Type | Meaning | Evidence |
-|---|---|---|---|
-| 0x00 | int16 | **Wire count** | Vert1=1, W8jk=2, Logper=24, Elevrad2=44, 20m5elya=55 |
-| 0x02 | int16 | 0 or 1 — hypothesis: ground present (0=free space) | Dipole1/Vhfgp/Logper/20m5elya=0 (free space), Vert1/15mquad/4-squares=1 (over ground) |
-| 0x04 | char | `R` (record/units marker?) | `R` in all 28 checked |
-| 0x05 | f32 | **Frequency, MHz** | 7.0 Vert1, 299.7925 Dipole1, 21.2 15mquad, 146.0 Vhfgp |
-| 0x09 | ? | 9 bytes incl. f32 1.0 at 0x0e | |
-| 0x12 | char[30] | **Title**, space-padded | matches all descriptions |
+All little-endian, VB6 packed records of 170 bytes; **all values stored in
+metres** (the Units field only controls display: M/L/F/I/W = m/mm/ft/in/wl,
+DiaUnits likewise; wavelength display uses c = 299.7924 m·MHz).
 
-## Observed fields in Vert1.ez (1 wire, 40 m resonant vertical, average ground)
-| Offset | Value | Interpretation |
-|---|---|---|
-| 0x041 | `MFT` chars | units flags (M=meters / FT=feet?) — appears in every file |
-| 0x044 | f32 1304.0 | same value in Dipole1 — some default (plot scale?) |
-| 0x04c | f32 180.0 | 360.0 in Dipole1 — plot range degrees? (elev vs az slice) |
-| 0x06e | f32 75.0 | alt SWR Z0 default 75 Ω? |
-| 0x0aa | f32 0.005 | **ground conductivity S/m** (EZNEC "average" default) |
-| 0x0ae | f32 13.0 | **ground rel. permittivity** (average default) |
-| 0x0ce | f32 10.3 | wire end coordinate — 10.3 m vertical height |
-| 0x0d2 | f32 0.04 | wire diameter field? (units TBD) |
-| 0x152 | f32 197.0 | ? |
-| 0x155 | `EC` chars | section marker? |
+```
+offset 0        EzType1 header (170 B)
+170 + i·170     record i (EzType2, 170 B) — PARALLEL arrays: record i carries
+                medium i, wire i, source i, load i and trans-line i fields;
+                MaxMWSL = max(NM, Nw, NSrc, NL, NT) records total
+then            EzType3 near-field (170 B), EzType4 filler (170 B)
+then            typed blocks until EOF, header {type:i16, len:i32, rev:u8,
+                numberOf:i32} (11 bytes; len includes the header):
+                  11 sweep setup (340 B total: flags, FStart/Stop/Step and the
+                     freqs-input + data-output file paths packed in a 301-char
+                     FileSpecs; Flags 0x2125 = far-field sweep reading
+                     frequencies from file; EndTest = 12345)
+                  12 wire insulation (per wire: DielC, Thk, LTan)
+                  13 wire loss (Rho, Mu)
+                  14 TL loss — column-major: all Loss f32s then all
+                     LossFreq f32s; Loss stored in dB per METRE
+                  15 transformers  17 L networks (column-major, one dummy
+                     leading entry per column)   18 virtual segments
+```
 
-## Observed fields in Dipole1.ez (1 wire, 0.5 m free-space dipole, 11 seg)
-Confirms wire geometry is stored as float32 endpoint coords + diameter:
-| Offset | Value | Interpretation |
-|---|---|---|
-| 0x005 | f32 299.7925 | frequency MHz |
-| 0x06e | f32 75.0 | Alt SWR Z0 default |
-| 0x0be | f32 -0.25 | wire End1 Z (m) |
-| 0x0ca | f32 0.25 | wire End2 Z (m) — 0.5 m dipole on z-axis |
-| 0x0d2 | f32 0.001 | wire diameter (m) → NEC radius 0.0005 |
-| 0x0dc | f32 50.0 | source Z0 / SWR ref |
-This deck (`GW 1 11 0 0 -.25 0 0 .25 .0005`) run through ezcalc gives peak gain
-2.160 dBi vs EZNEC's 2.161 dBi (see docs/golden-data.md) — the geometry decode
-is correct.
+Key header fields (see `_T1_FIELDS` for the full 52): counts (Nw, NSrc, NL,
+NT, NM, NX, NLNet, NVirt), FMHz, Title (30 chars), ground Gtype F/P/R with
+GAnal H/F = Sommerfeld else MININEC-type, wire loss WRho/WMu, **magic
+Ck = 1304** at offset 63 (write also ORdb = 1304.0, VerCode = 49,
+PgmVerCode = 50000200, SWRZ0 = 75).
 
-## Structure hypotheses
-- Fixed-size records per object type (wire/source/load/TL): W8jk and Cardioid both
-  2 wires and both exactly 850 bytes. File size grows ~170 B/wire on big files.
-- Single-char enums throughout (`R`, `M`/`FT`, `Z`, `EC`, `PA`, `IZ`, `AH` observed).
-- v7 can *read* every corpus file, so implementing the newest write-variant plus
-  version-gated readers should be guided by the header int16s (0x00/0x02 differ
-  between 1996 saves and 2021+ saves in second field usage — verify).
+Record fields: wire ends + diameter (WDiaGa = AWG gauge or −1 = explicit
+metres) + segments; source SWNr/SWPct (% from End 1) + RMS magnitude/phase +
+type V/I/W/J (voltage/current/split-V/split-I); load (LType Z or RLC S/P/T or
+Laplace; LConn S/P = series/parallel-connected); trans line (wire −1 = shorted
+stub, −2 = open; Z0 sign = reversed; length > 0 metres, < 0 −degrees,
+0 = actual distance; VF).
 
-## Systematic decode plan (once EZNEC runs under Wine)
-1. Save a minimal 1-wire model; change ONE field at a time in the GUI; save-as; binary
-   diff each pair → exact offset map, field by field.
-2. Confirm units handling (m/ft/wavelength), per-wire record layout, source/load/TL
-   record layouts, insertion-object addressing (wire #, % along wire).
-3. Encode findings as a `construct`/struct-based parser `ezenec/ezfile.py` with the
-   54-file corpus as its regression suite (parse → re-serialize → byte-compare where
-   version matches; parse → model → NEC deck → engine → compare results otherwise).
+Virtual segments are stored as one extra distant wire whose segments are the
+nodes (header NVirt + block 18 mapping) — the same representation
+`ezenec/virtualseg.py` uses, confirmed by EZNEC's own NEC export.
+
+## Deck generation (`ezenec/necdeck.py`)
+Model → NEC-2 deck with EZNEC's conventions, several confirmed verbatim from
+EZNEC's export: RMS→peak ×√2 on EX; current sources via the gyrator NT
+(Y11=Y22=0, Y12=j1) on a distant 3-seg wire; MININEC ground = our GN 3;
+loads evaluated to LD 4 at the deck frequency (parallel-connected = shunt NT);
+lossless lines = native TL (length/VF, negative Z0 = crossed); lossy lines =
+computed NT from `ezenec.network`. v1 limitations raise NotImplementedError:
+split sources, TL stubs, Laplace loads, second medium.
+
+## Validation highlights (tests/test_ezfile.py)
+- 28/28 corpus files parse; Dipole1/Vert1/DipTL1 field-level spot checks.
+- Import → deck → ezcalc reproduces the golden numbers: Dipole1 Z within
+  0.03% of EZNEC's LastZ; 55-wire Yagi pattern = EZNEC uncorrected to 0.001 dB.
+- Writer round-trip preserves all fields (incl. block 14 TL loss).
+- **Closed loop with EZNEC**: our writer's lossy-TL model (with embedded
+  block-11 sweep) was opened and computed by EZNEC entirely via the automation
+  protocol — no GUI — and our reader→deck→engine pipeline reproduces EZNEC's
+  lossy feedpoint Z to 0.18% (tests/golden/ezfiles/lossytest.ez +
+  lastz/LossyTL_LastZ.txt). This also retires the lossy-TL blocker from
+  docs/networks.md and makes all future golden harvests fully programmatic.

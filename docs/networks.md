@@ -53,7 +53,10 @@ card (`ezenec.network.TransmissionLine`) reproduces it in the same topology to
 the same tolerance (`tests/test_golden_impedance.py`). The residual reactance gap
 is EZNEC's c = 299.7925 vs the engine's CVEL = 299.8.
 
-Pending: the *lossy* TL numerical cross-check against EZNEC. EZNEC's loss is
+RESOLVED — lossy TL cross-checked against EZNEC to 0.18% (see docs/ez-format.md):
+the Phase-2 .EZ writer embeds the TL loss (block 14) and sweep config (block 11)
+directly, bypassing the broken Transmission Lines window entirely. Historical
+note on the Wine bug kept below for reference. EZNEC's loss is
 entered only in its Transmission Lines window, and that window will not render
 under Wine. Root cause (diagnosed with xwininfo): EZNEC creates the form but Wine
 leaves it `IsUnMapped` (it reports as a ~135x17 title-bar stub); force-mapping it

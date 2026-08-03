@@ -1,0 +1,5 @@
+"EZNEC Pro/2+ ver. 7.0"
+"Lossy TL writer test","8/3/2026 7:09:34 PM"
+"Alt Z0: ",75
+"Freq MHz","Src #","R","X","SWR (50 ohms)","SWR (alt. Z0)"
+14,1,16.48021,69.38103,9.095428,8.548218
