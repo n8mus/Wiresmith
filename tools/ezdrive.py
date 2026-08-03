@@ -71,28 +71,26 @@ def msg(req: str, resp: str, command: str, timeout: int = 120) -> str:
 
 
 def calc_impedance(req: str, resp: str, ez_path_win: str, freq_mhz: float) -> str:
-    """Open a model, run a one-point far-field sweep, return LastZ.txt contents."""
-    if LASTZ.exists():
-        LASTZ.unlink()
+    """Open a model, run a one-point sweep, return LastZ.txt contents.
+
+    IMPORTANT: the model must already have its frequency sweep configured to
+    read frequencies from $Freqs$.txt (set once via the GUI Select dialog and
+    saved into the .ez, as AutoEZ does). Do NOT touch $Freqs$.txt or LastZ.txt
+    while the sweep runs — EZNEC holds them open and a concurrent read/write on
+    our side trips its "unable to write to the file" modal (this was the whole
+    reason impedance harvesting looked blocked). Write $Freqs$ before the run,
+    then leave EZNEC's files alone until it returns.
+    """
+    FREQS.write_text(f"{freq_mhz}\n")
     r = msg(req, resp, f"1|{ez_path_win}")
     if r != "0":
         raise RuntimeError(f"open failed for {ez_path_win}: response {r!r}")
 
-    FREQS.write_text(f"{freq_mhz}\n")
     msg(req, resp, f"4|{FLAGS_FARFIELD}")
     r = msg(req, resp, "3|&H2|&H1")
-
-    if r == "3":  # AutoEZ priming handshake
-        FREQS.write_text(f"{freq_mhz}\n{freq_mhz + 0.1}\n")
-        msg(req, resp, f"4|{FLAGS_FARFIELD}")
-        msg(req, resp, "3|&H2")
-        FREQS.write_text(f"{freq_mhz}\n")
-        msg(req, resp, f"4|{FLAGS_FARFIELD}")
-        r = msg(req, resp, "3|&H2|&H1")
-
     if r != "0":
-        raise RuntimeError(f"sweep failed: response {r!r}")
-    time.sleep(0.3)
+        raise RuntimeError(f"sweep failed: response {r!r} (freqs configured in the .ez?)")
+    time.sleep(0.5)
     return LASTZ.read_text() if LASTZ.exists() else ""
 
 

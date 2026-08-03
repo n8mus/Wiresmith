@@ -43,24 +43,29 @@ EZNEC also emits an OpenPF vendor block (type 140) embedding the full .EZ model;
 our parser skips it by its length field. That embedded copy is a useful second
 specimen for the .EZ-format work (see docs/ez-format.md).
 
-## Known blocker: impedance via frequency sweep
-LastZ.txt (comma-delimited Z + SWR) is the clean impedance channel, written on
-any SWR/frequency sweep. Driving the sweep headless is mostly solved:
-- Sweep config lives *inside* each .EZ file; opening a stock example resets it,
-  leaving "Read Frequencies From File" enabled with an empty path (→ modal
-  "frequency file not found"). AutoEZ avoids this by baking the `$Freqs$.txt`
-  path into its temp .ez.
-- The read-only File Name fields must be set via the **Select** button's file
-  dialog (the manual says so explicitly); typing into them is ignored.
-- After configuring read-from-file=`$Freqs$.txt` and a Data File output, the
-  far-field sweep still returns WhyQuit code 6 with a "unable to write to the
-  file" modal — a Wine-specific write failure in EZNEC's sweep output path,
-  still under investigation.
+## Impedance via frequency sweep — WORKING
+LastZ.txt (comma-delimited Z + SWR, parser `ezenec/lastz.py`) is the clean
+impedance channel, written on any SWR/frequency sweep. To harvest it:
+1. Sweep config lives *inside* each .EZ file. On a stock example, open the
+   Frequency Sweep dialog, enable "Read Frequencies From File", and set its path
+   to `$Freqs$.txt` via the **Select** button (the read-only File Name fields
+   can't be typed into — the manual says so; the Select file dialog *does*
+   accept a chosen file). Optionally set a Data File output name via its Select
+   (a Save dialog, which accepts typed text) and check "Source Data (Incl. SWR)".
+2. Write `$Freqs$.txt` (one frequency per line) into the OF path *before* the run.
+3. Run `4|&H2125` then `3|&H2|&H1`.
 
-Impedance can meanwhile be taken from ezcalc directly (its source Z already
-matches stock NEC-2 to 1e-6), and EZNEC's Z is recoverable by decoding the
-OpenPF type-140 / PF3 result block. Prefer finishing the sweep path or the
-PF3 decode before trusting cross-engine Z comparisons.
+**The fix that unblocked this:** the earlier "unable to write to the file"
+modal (WhyQuit 6) was NOT a Wine bug — it was our own harness racing EZNEC's
+file handles. We were `rm`/`cat`/`printf`-ing `LastZ.txt` and `$Freqs$.txt`
+*during* the sweep; EZNEC holds them open and reports the collision literally
+("if it is open in another application, close it"). Leave EZNEC's files alone
+while a calculation is in flight and the sweep completes cleanly. Diagnosed with
+`WINEDEBUG=+file` tracing (no failed CreateFile once we stopped touching them).
+
+First result (Dipole1): EZNEC Z = 81.756 + j46.031 ohm vs ezcalc
+81.749 + j46.004 — 0.03 % agreement. Fixture in tests/golden/lastz/,
+test in tests/test_golden_impedance.py.
 
 ## Gotchas
 - Don't `rm`/`cat`/rewrite EZNEC's output files (LastZ, $Freqs$) while a
