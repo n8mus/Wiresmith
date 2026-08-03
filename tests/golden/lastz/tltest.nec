@@ -1,0 +1,11 @@
+CM Lossy TL validation: source wire -> 50ohm 30m line -> 100ohm load wire
+CE
+GW 1 3 0 0 0 0 0 1 0.0005
+GW 2 3 1000 0 0 1000 0 1 0.0005
+GE 0
+FR 0 1 0 0 14 0
+TL 1 2 2 2 50 30
+LD 4 2 2 2 100 0
+EX 0 1 2 0 1 0
+XQ
+EN

@@ -1,0 +1,5 @@
+"EZNEC Pro/2+ ver. 7.0"
+"Lossy TL validation: source wi","8/3/2026 4:43:26 PM"
+"Alt Z0: ",75
+"Freq MHz","Src #","R","X","SWR (50 ohms)","SWR (alt. Z0)"
+14,1,.02198009,71.81388,6967.428,6540.607

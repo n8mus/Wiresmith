@@ -33,8 +33,22 @@ the EZNEC manual describes ("small resistance in series with each winding").
   path is correct end to end.
 - **Loss**: matched-line power decays as the stated one-way dB (exp(−2α)).
 
-Pending: a direct numerical cross-check of the *lossy* case against real EZNEC
-awaits the impedance-harvest fix (docs/golden-data.md); the analytic model is the
-same one EZNEC implements, so agreement is expected. L-networks (the third EZNEC
-two-port) are not yet implemented — the RLC-branch Y-matrix is straightforward
-and slots in the same way.
+## Cross-engine validation against real EZNEC (impedance)
+A controlled two-wire + transmission-line model (`tests/golden/lastz/tltest.nec`:
+source wire -> 50 ohm 30 m line -> 100 ohm load) run in EZNEC gives feedpoint
+Z = 0.022 + j71.814 ohm at 14 MHz (`TLtest_lossless_LastZ.txt`). ezcalc's native
+TL card reproduces it to 0.05 %, and — the loop-closing check — our computed NT
+card (`ezenec.network.TransmissionLine`) reproduces it in the same topology to
+the same tolerance (`tests/test_golden_impedance.py`). The residual reactance gap
+is EZNEC's c = 299.7925 vs the engine's CVEL = 299.8.
+
+Pending: the *lossy* TL numerical cross-check against EZNEC. EZNEC's loss is
+entered in its Transmission Lines window, which fails to render under Wine (the
+VB6 child window collapses to a title-bar stub), so the loss value can't be set
+headlessly yet. The lossless impedance match above confirms the TL two-port
+formulation against EZNEC, and the loss terms are validated analytically against
+the exact `tanh(gamma*l)` model EZNEC implements — so the lossy case is well
+supported; only EZNEC's specific dB->alpha number remains to be pinned down.
+
+L-networks (the third EZNEC two-port) are not yet implemented — the RLC-branch
+Y-matrix is straightforward and slots in the same way.
