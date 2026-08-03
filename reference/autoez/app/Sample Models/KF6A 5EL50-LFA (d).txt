@@ -1,0 +1,1 @@
+This (demo) model will show EZNEC segmentation check warnings for the "conservative" level but meets the "minimum recommended" guidelines.

@@ -29,6 +29,20 @@ save-diff testing against real EZNEC under Wine.
 | 0x152 | f32 197.0 | ? |
 | 0x155 | `EC` chars | section marker? |
 
+## Observed fields in Dipole1.ez (1 wire, 0.5 m free-space dipole, 11 seg)
+Confirms wire geometry is stored as float32 endpoint coords + diameter:
+| Offset | Value | Interpretation |
+|---|---|---|
+| 0x005 | f32 299.7925 | frequency MHz |
+| 0x06e | f32 75.0 | Alt SWR Z0 default |
+| 0x0be | f32 -0.25 | wire End1 Z (m) |
+| 0x0ca | f32 0.25 | wire End2 Z (m) — 0.5 m dipole on z-axis |
+| 0x0d2 | f32 0.001 | wire diameter (m) → NEC radius 0.0005 |
+| 0x0dc | f32 50.0 | source Z0 / SWR ref |
+This deck (`GW 1 11 0 0 -.25 0 0 .25 .0005`) run through ezcalc gives peak gain
+2.160 dBi vs EZNEC's 2.161 dBi (see docs/golden-data.md) — the geometry decode
+is correct.
+
 ## Structure hypotheses
 - Fixed-size records per object type (wire/source/load/TL): W8jk and Cardioid both
   2 wires and both exactly 850 bytes. File size grows ~170 B/wire on big files.

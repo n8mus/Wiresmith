@@ -18,3 +18,7 @@ reference/*.exe
 reference/manual.txt
 reference/toc.txt
 reference/cfg.log
+
+# Wine-side messenger build artifacts
+tools/ezmsg.exe
+tools/ezmsg.exe.so

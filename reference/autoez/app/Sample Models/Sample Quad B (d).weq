@@ -1,0 +1,131 @@
+MultiNEC	14	ft	in	SLT30	*** DO NOT MAKE MANUAL EDITS TO THIS FILE ***
+_14	"_Spacing, X axis"				
+_50	_Center height				
+_72	_Driver circumference				
+_74.643	_Reflector circumference				
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+	_(demo) Sample Quad - Alternate XYZ Formulas								
+	_Driver loop								
+	_0	_=-D/8	_=B-D/8	_0	_=D/8	_=B-D/8	_#14	_3	_Src
+	_0	_=D/8	_=B-D/8	_0	_=D/8	_=B+D/8	_#14	_3	
+	_0	_=D/8	_=B+D/8	_0	_=-D/8	_=B+D/8	_#14	_3	
+	_0	_=-D/8	_=B+D/8	_0	_=-D/8	_=B-D/8	_#14	_3	
+	_Reflector loop								
+	_=-A	_=-E/8	_=B-E/8	_=-A	_=E/8	_=B-E/8	_#14	_3	
+	_=-A	_=E/8	_=B-E/8	_=-A	_=E/8	_=B+E/8	_#14	_3	
+	_=-A	_=E/8	_=B+E/8	_=-A	_=-E/8	_=B+E/8	_#14	_3
+	_=-A	_=-E/8	_=B+E/8	_=-A	_=-E/8	_=B-E/8	_#14	_3
+
+	"_This model will show EZNEC segmentation check warnings for the ""conservative"" level"							
+	_but meets the minimum recommended guidelines.							
+_1	_50	_1	_0	_V				
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Controls	FALSE	TRUE	2	4	1	1	0	1	50	0	15	14	14.35	0.05													TRUE	FALSE	_1	_0
+_Freq (MHz)
+_14
+2

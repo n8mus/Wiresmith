@@ -1,0 +1,5 @@
+	15mQuad
+
+The dimensions for this 15 meter quad, modeled in free space, come from the ARRL ANTENNA BOOK, 15th ed., p. 12-2. The design is attributed to W7ZQ. EZNEC reports an accurate forward gain and front/back ratio. If you've been using ELNEC or other MININEC-based program, you've seen that they give an inaccurate front/back ratio for this antenna. The ELNEC segment length tapered model 15MQuadT compares very favorably to EZNEC's analysis of this quad.
+
+This (demo) model will show EZNEC segmentation check warnings for the "conservative" level but meets the "minimum recommended" guidelines.
