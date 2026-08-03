@@ -37,7 +37,24 @@ branch in cmww indexes `cw[jx*obs*nw]` where `jx+obs*nw` looks intended;
 only reachable via symmetry cases we don't exercise yet — investigate
 before enabling symmetry.
 
+## EZNEC semantics extensions
+
+- **MININEC-type ground** (`GN 3 …`, our extension to NEC's IPERF). EZNEC's
+  fast ground model: the matrix (currents and impedance) is solved with a
+  *perfect* image, but the far-field pattern uses the *real*-ground Fresnel
+  reflection. Implemented as `gnd.mininec`: the GN handler maps IPERF 3 →
+  iperf=1 (perfect matrix) + mininec flag; `zrati` is computed anyway
+  (main.c), and the two far-field reflection branches in `ffld` (radiation.c)
+  fall through to Fresnel when mininec is set. Validated: source Z identical
+  to perfect ground (byte-for-byte), pattern matches real EZNEC's Vert1 to
+  0.002 dB. Limitation: near-field output (`unere`) still uses the perfect
+  image under MININEC — fine for the far-field/impedance use MININEC exists
+  for; revisit if near-field-over-MININEC is needed.
+- **RMS source convention** lives at the Python boundary (`ezenec/convention.py`),
+  not the engine: the engine stays pure-NEC (peak). EZNEC amplitudes are RMS
+  (nec_peak = eznec_rms·√2); Z, power, and dBi gain are convention-invariant.
+
 Planned next (see PROJECT_OUTLINE.md Phase 1):
 - Library API + JSON I/O alongside the NEC-deck CLI
-- EZNEC feature extensions: MININEC-type ground, virtual segments,
-  transformers/L-networks, TL loss model, stepped-diameter (Leeson) correction
+- More EZNEC extensions: virtual segments, transformers/L-networks,
+  TL loss model, stepped-diameter (Leeson) correction

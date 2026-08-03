@@ -62,8 +62,9 @@ void ffld( double thet, double phi,
 	{
 	  if( k != 0 )
 	  {
-		/* for perfect ground */
-		if( gnd.iperf == 1)
+		/* for perfect ground (MININEC uses the real-ground Fresnel branch:
+		 * its perfect image is only for the matrix, not the pattern) */
+		if( gnd.iperf == 1 && !gnd.mininec )
 		{
 		  rrv=-CPLX_10;
 		  rrh=-CPLX_10;
@@ -294,7 +295,7 @@ void ffld( double thet, double phi,
 	  continue;
 	}
 
-	if( gnd.iperf == 1)
+	if( gnd.iperf == 1 && !gnd.mininec )
 	{
 	  gx= -gx;
 	  gy= -gy;

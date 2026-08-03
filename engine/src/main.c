@@ -368,6 +368,7 @@ int main( int argc, char **argv )
 	gnd.ksymp=1;
 	gnd.nradl=0;
 	gnd.iperf=0;
+	gnd.mininec=0;
 
 	/* l_14: */
 
@@ -496,10 +497,25 @@ int main( int argc, char **argv )
 			gnd.ksymp=1;
 			gnd.nradl=0;
 			gnd.iperf=0;
+			gnd.mininec=0;
 			continue; /* continue card input loop */
 		  }
 
-		  gnd.iperf= itmp1;
+		  /* IPERF 3 = EZNEC MININEC-type ground: the matrix (currents and
+		   * impedance) is solved with a perfect image, but the far-field
+		   * pattern uses the real-ground Fresnel reflection. So internally
+		   * treat it as perfect (iperf=1) and raise the mininec flag; the
+		   * far-field and zrati setup consult mininec to use Fresnel. */
+		  if( itmp1 == 3 )
+		  {
+			gnd.mininec=1;
+			gnd.iperf=1;
+		  }
+		  else
+		  {
+			gnd.mininec=0;
+			gnd.iperf= itmp1;
+		  }
 		  gnd.nradl= itmp2;
 		  gnd.ksymp=2;
 		  save.epsr= tmp1;
@@ -1118,7 +1134,9 @@ int main( int argc, char **argv )
 			{
 			  gnd.frati=CPLX_10;
 
-			  if( gnd.iperf != 1)
+			  /* Compute the ground reflection parameter for real grounds and
+			   * also for MININEC (iperf forced to 1 but pattern needs Fresnel). */
+			  if( (gnd.iperf != 1) || gnd.mininec )
 			  {
 				if( save.sig < 0.)
 				  save.sig= -save.sig/(59.96*data.wlam);

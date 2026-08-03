@@ -244,6 +244,7 @@ typedef struct
 	ksymp,	/* Ground flag */
 	ifar,	/* Int flag in RP card, for far field calculations */
 	iperf,	/* Type of ground flag */
+	mininec,/* EZNEC MININEC-type ground: perfect for matrix, Fresnel for pattern */
 	nradl;	/* Number of radials in ground screen */
 
   double
