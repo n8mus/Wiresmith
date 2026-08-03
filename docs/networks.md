@@ -72,6 +72,3 @@ only EZNEC's specific dB->alpha number remains unpinned. Alternatives to get it
 later: (a) decode the TL-loss field in the .EZ binary and write a lossy .ez
 directly (needs the .EZ writer, Phase 2), or (b) find a shipped example whose TL
 already carries loss, open it (protocol handles .ez), and read its LastZ.
-
-L-networks (the third EZNEC two-port) are not yet implemented — the RLC-branch
-Y-matrix is straightforward and slots in the same way.
