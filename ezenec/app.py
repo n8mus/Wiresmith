@@ -152,6 +152,217 @@ class LinePlot(QtWidgets.QWidget):
         p.drawText(x0, m - 10, self.ylabel)
 
 
+class SweepDialog(QtWidgets.QDialog):
+    """Sweep range / steps / reference Z0 — all in one dialog, remembered."""
+
+    def __init__(self, start, stop, steps, z0, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("SWR Sweep Setup")
+        form = QtWidgets.QFormLayout(self)
+        self.start = QtWidgets.QDoubleSpinBox(); self.start.setDecimals(5)
+        self.start.setRange(0.001, 1e5); self.start.setValue(start)
+        self.stop = QtWidgets.QDoubleSpinBox(); self.stop.setDecimals(5)
+        self.stop.setRange(0.001, 1e5); self.stop.setValue(stop)
+        self.steps = QtWidgets.QSpinBox(); self.steps.setRange(2, 501); self.steps.setValue(steps)
+        self.z0 = QtWidgets.QDoubleSpinBox(); self.z0.setDecimals(1)
+        self.z0.setRange(1, 1000); self.z0.setValue(z0)
+        form.addRow("Start (MHz):", self.start)
+        form.addRow("Stop (MHz):", self.stop)
+        form.addRow("Steps:", self.steps)
+        form.addRow("Reference Z0 (Ω):", self.z0)
+        note = QtWidgets.QLabel("These settings are remembered, so you can adjust the "
+                                "antenna and re-run the same sweep repeatedly.")
+        note.setWordWrap(True); note.setStyleSheet("color:#666"); form.addRow(note)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
+        form.addRow(bb)
+
+    def values(self):
+        lo, hi = self.start.value(), self.stop.value()
+        if hi < lo:
+            lo, hi = hi, lo
+        return lo, hi, self.steps.value(), self.z0.value()
+
+
+class SwrPlot(QtWidgets.QWidget):
+    """SWR vs frequency with in-place re-run and a kept previous trace, so the
+    effect of an antenna adjustment is visible immediately."""
+
+    MAX_HISTORY = 3
+
+    def __init__(self, owner: "ControlCenter"):
+        super().__init__()
+        self.owner = owner
+        self.traces: list[tuple[str, list[float], list[float]]] = []
+        self.setWindowTitle("SWR")
+        self.resize(660, 460)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        bar = QtWidgets.QHBoxLayout()
+        self.btn_run = QtWidgets.QPushButton("Re-run sweep")
+        self.btn_run.setToolTip("Sweep the current model again with the same settings (F5)")
+        self.btn_run.clicked.connect(self.rerun)
+        self.btn_set = QtWidgets.QPushButton("Settings…")
+        self.btn_set.clicked.connect(self.edit_settings)
+        self.btn_clr = QtWidgets.QPushButton("Clear history")
+        self.btn_clr.clicked.connect(self.clear_history)
+        for b in (self.btn_run, self.btn_set, self.btn_clr):
+            bar.addWidget(b)
+        bar.addStretch()
+        lay.addLayout(bar)
+        self.lbl = QtWidgets.QLabel("")
+        self.lbl.setStyleSheet("color:#204; padding:2px 2px 0 2px;")
+        lay.addWidget(self.lbl)
+        self.canvas = _SwrCanvas(self)
+        lay.addWidget(self.canvas, 1)
+        QtGui.QShortcut(QtGui.QKeySequence("F5"), self, self.rerun)
+
+    # -- data --
+    def add_trace(self, xs, ys, label):
+        self.traces.append((label, xs, ys))
+        del self.traces[:-self.MAX_HISTORY]
+        self._update_label()
+        self.canvas.update()
+
+    def clear_history(self):
+        if self.traces:
+            self.traces = self.traces[-1:]
+        self._update_label()
+        self.canvas.update()
+
+    def _update_label(self):
+        if not self.traces:
+            self.lbl.setText(""); return
+        _lab, xs, ys = self.traces[-1]
+        i = min(range(len(ys)), key=lambda k: ys[k])
+        bw = self._bandwidth(xs, ys, 2.0)
+        txt = f"min SWR {ys[i]:.2f} @ {xs[i]:.4f} MHz"
+        if bw:
+            txt += f"    2:1 bandwidth {(bw[1] - bw[0]) * 1000:.0f} kHz ({bw[0]:.4f}–{bw[1]:.4f})"
+        self.lbl.setText(txt)
+
+    @staticmethod
+    def _bandwidth(xs, ys, limit):
+        """Contiguous span around the minimum where SWR <= limit."""
+        if not ys:
+            return None
+        i = min(range(len(ys)), key=lambda k: ys[k])
+        if ys[i] > limit:
+            return None
+        def edge(step):
+            k = i
+            while 0 <= k + step < len(ys) and ys[k + step] <= limit:
+                k += step
+            # linear interpolation to the crossing
+            j = k + step
+            if 0 <= j < len(ys) and ys[j] > limit and ys[j] != ys[k]:
+                t = (limit - ys[k]) / (ys[j] - ys[k])
+                return xs[k] + t * (xs[j] - xs[k])
+            return xs[k]
+        return edge(-1), edge(1)
+
+    # -- actions --
+    def edit_settings(self):
+        if self.owner.sweep_dialog():
+            self.rerun()
+
+    def rerun(self):
+        data = self.owner.run_sweep()
+        if data is None:
+            return
+        xs, ys, label = data
+        self.add_trace(xs, ys, label)
+
+
+class _SwrCanvas(QtWidgets.QWidget):
+    def __init__(self, plot: SwrPlot):
+        super().__init__()
+        self.plot = plot
+        self.setMinimumHeight(280)
+
+    def paintEvent(self, _):
+        pl = self.plot
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.fillRect(self.rect(), QtGui.QColor("white"))
+        if not pl.traces:
+            p.setPen(QtGui.QColor(120, 120, 120))
+            p.drawText(self.rect(), QtCore.Qt.AlignCenter, "No sweep yet — press Re-run sweep.")
+            return
+        ml, mr, mt, mb = 56, 16, 16, 44
+        w = self.width() - ml - mr
+        h = self.height() - mt - mb
+        xmin = min(min(xs) for _l, xs, _y in pl.traces)
+        xmax = max(max(xs) for _l, xs, _y in pl.traces)
+        ymax = max(2.5, min(10.0, max(max(ys) for _l, _x, ys in pl.traces) * 1.1))
+        ymin = 1.0
+
+        def X(v): return ml + w * (v - xmin) / ((xmax - xmin) or 1)
+        def Y(v): return mt + h * (1 - (min(v, ymax) - ymin) / (ymax - ymin))
+
+        # grid + SWR reference lines
+        p.setFont(QtGui.QFont("", 8))
+        for val in [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0]:
+            if val > ymax:
+                break
+            yy = Y(val)
+            special = val in (2.0, 3.0)
+            p.setPen(QtGui.QPen(QtGui.QColor(190, 205, 190) if special else QtGui.QColor(232, 232, 232),
+                                1, QtCore.Qt.DashLine if special else QtCore.Qt.SolidLine))
+            p.drawLine(QtCore.QPointF(ml, yy), QtCore.QPointF(ml + w, yy))
+            p.setPen(QtGui.QColor(90, 90, 90))
+            p.drawText(QtCore.QPointF(8, yy + 4), f"{val:g}")
+        nx = 6
+        for k in range(nx + 1):
+            fv = xmin + (xmax - xmin) * k / nx
+            xx = X(fv)
+            p.setPen(QtGui.QPen(QtGui.QColor(232, 232, 232)))
+            p.drawLine(QtCore.QPointF(xx, mt), QtCore.QPointF(xx, mt + h))
+            p.setPen(QtGui.QColor(90, 90, 90))
+            p.drawText(QtCore.QPointF(xx - 22, mt + h + 16), f"{fv:.3f}")
+        p.setPen(QtGui.QColor(0, 0, 0))
+        p.drawLine(QtCore.QPointF(ml, mt + h), QtCore.QPointF(ml + w, mt + h))
+        p.drawLine(QtCore.QPointF(ml, mt), QtCore.QPointF(ml, mt + h))
+
+        # model frequency marker
+        f0 = pl.owner.model.freq_mhz
+        if xmin <= f0 <= xmax:
+            p.setPen(QtGui.QPen(QtGui.QColor(200, 120, 0), 1, QtCore.Qt.DotLine))
+            p.drawLine(QtCore.QPointF(X(f0), mt), QtCore.QPointF(X(f0), mt + h))
+
+        # traces: older ones faded, newest bold
+        n = len(pl.traces)
+        for idx, (label, xs, ys) in enumerate(pl.traces):
+            newest = idx == n - 1
+            colour = QtGui.QColor(0, 0, 210) if newest else QtGui.QColor(170, 170, 170)
+            p.setPen(QtGui.QPen(colour, 2.2 if newest else 1.2))
+            path = QtGui.QPainterPath()
+            for i, (x, y) in enumerate(zip(xs, ys)):
+                pt = QtCore.QPointF(X(x), Y(y))
+                path.moveTo(pt) if i == 0 else path.lineTo(pt)
+            p.drawPath(path)
+            if newest:
+                i = min(range(len(ys)), key=lambda k: ys[k])
+                p.setBrush(colour)
+                p.drawEllipse(QtCore.QPointF(X(xs[i]), Y(ys[i])), 3.5, 3.5)
+
+        # legend
+        p.setFont(QtGui.QFont("", 8))
+        ly = mt + 6
+        for idx, (label, _xs, _ys) in enumerate(pl.traces):
+            newest = idx == n - 1
+            p.setPen(QtGui.QPen(QtGui.QColor(0, 0, 210) if newest else QtGui.QColor(170, 170, 170), 2))
+            p.drawLine(QtCore.QPointF(ml + w - 118, ly), QtCore.QPointF(ml + w - 98, ly))
+            p.setPen(QtGui.QColor(60, 60, 60))
+            p.drawText(QtCore.QPointF(ml + w - 92, ly + 4), label)
+            ly += 14
+        p.setPen(QtGui.QColor(0, 0, 0))
+        p.setFont(QtGui.QFont("", 9))
+        p.drawText(ml, self.height() - 8,
+                   f"Frequency (MHz)      Z0 = {pl.owner.sweep_z0:g} Ω"
+                   f"      (F5 re-runs after you change the antenna)")
+
+
 # --------------------------------------------------------------------------- #
 #  Table editors
 # --------------------------------------------------------------------------- #
@@ -536,6 +747,11 @@ class ControlCenter(QtWidgets.QMainWindow):
             sources=[ezfile.Source(1, 50, 1, 0, "V")])
         self.path = None
         self._plots = []
+        self._swr_win = None
+        self._sweep_run = 0
+        self.sweep_start = self.sweep_stop = None
+        self.sweep_steps, self.sweep_z0 = 21, 50.0
+        self._load_sweep_settings()
         self.setWindowTitle("ezenec — Control Center")
         self.resize(560, 480)
         self._build()
@@ -560,6 +776,8 @@ class ControlCenter(QtWidgets.QMainWindow):
         em.addAction("Ground…", self.edit_ground)
         em.addAction("Wire Loss…", self.edit_wireloss)
         em.addAction("Units…", self.edit_units)
+        em.addSeparator()
+        em.addAction("SWR Sweep Setup…", self.sweep_dialog)
 
         central = QtWidgets.QWidget(); self.setCentralWidget(central)
         h = QtWidgets.QHBoxLayout(central)
@@ -773,25 +991,74 @@ class ControlCenter(QtWidgets.QMainWindow):
                       elevation_style=(ff.cut == "elevation"))
         w.show(); self._plots.append(w)
 
-    def swr_plot(self):
+    # ---- SWR sweep (settings persist so you can tune and re-run) ----
+    def _default_sweep(self):
         f0 = self.model.freq_mhz
-        lo, ok = QtWidgets.QInputDialog.getDouble(self, "SWR sweep", "Start (MHz):", f0 * 0.9, 0.001, 1e5, 4)
-        if not ok:
-            return
-        hi, ok = QtWidgets.QInputDialog.getDouble(self, "SWR sweep", "Stop (MHz):", f0 * 1.1, 0.001, 1e5, 4)
-        if not ok:
-            return
+        return f0 * 0.95, f0 * 1.05, 21, 50.0
+
+    def sweep_dialog(self) -> bool:
+        """Show the sweep setup; returns True if accepted. Settings persist."""
+        if self.sweep_start is None:
+            self.sweep_start, self.sweep_stop, self.sweep_steps, self.sweep_z0 = self._default_sweep()
+        d = SweepDialog(self.sweep_start, self.sweep_stop, self.sweep_steps, self.sweep_z0, self)
+        if d.exec() != QtWidgets.QDialog.Accepted:
+            return False
+        (self.sweep_start, self.sweep_stop,
+         self.sweep_steps, self.sweep_z0) = d.values()
+        self._save_sweep_settings()
+        return True
+
+    def _save_sweep_settings(self):
+        st = QtCore.QSettings("ezenec", "ezenec")
+        st.setValue("sweep/start", self.sweep_start)
+        st.setValue("sweep/stop", self.sweep_stop)
+        st.setValue("sweep/steps", self.sweep_steps)
+        st.setValue("sweep/z0", self.sweep_z0)
+
+    def _load_sweep_settings(self):
+        st = QtCore.QSettings("ezenec", "ezenec")
+        try:
+            self.sweep_start = float(st.value("sweep/start")) if st.value("sweep/start") is not None else None
+            self.sweep_stop = float(st.value("sweep/stop")) if st.value("sweep/stop") is not None else None
+            self.sweep_steps = int(st.value("sweep/steps", 21))
+            self.sweep_z0 = float(st.value("sweep/z0", 50.0))
+        except (TypeError, ValueError):
+            self.sweep_start = self.sweep_stop = None
+            self.sweep_steps, self.sweep_z0 = 21, 50.0
+
+    def run_sweep(self):
+        """Sweep the current model with the stored settings.
+        Returns (xs, ys, label) or None."""
+        if self.sweep_start is None:
+            self.sweep_start, self.sweep_stop, self.sweep_steps, self.sweep_z0 = self._default_sweep()
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
-            sweep = engine.swr_sweep(self.model, lo, hi, 21)
+            sweep = engine.swr_sweep(self.model, self.sweep_start, self.sweep_stop,
+                                     self.sweep_steps, self.sweep_z0)
         except Exception as e:
+            QtWidgets.QMessageBox.critical(self, "Sweep failed", str(e))
+            return None
+        finally:
             QtWidgets.QApplication.restoreOverrideCursor()
-            QtWidgets.QMessageBox.critical(self, "Sweep failed", str(e)); return
-        QtWidgets.QApplication.restoreOverrideCursor()
-        xs = [f for f, _, _ in sweep]
-        ys = [min(s, 20) for _, _, s in sweep]
-        w = LinePlot(xs, ys, f"SWR — {self.model.title}", "SWR (50 Ω)", 1.0)
-        w.show(); self._plots.append(w)
+        self._sweep_run += 1
+        xs = [f for f, _z, _s in sweep]
+        ys = [min(s, 99.0) for _f, _z, s in sweep]
+        return xs, ys, f"run {self._sweep_run}"
+
+    def swr_plot(self):
+        """Open (or raise) the SWR window. First use asks for the range; after
+        that the same settings are reused so you can adjust and re-run."""
+        first = self.sweep_start is None
+        if first and not self.sweep_dialog():
+            return
+        if self._swr_win is None or not self._swr_win.isVisible():
+            self._swr_win = SwrPlot(self)
+            self._plots.append(self._swr_win)
+            self._swr_win.show()
+        else:
+            self._swr_win.raise_(); self._swr_win.activateWindow()
+        self._swr_win.setWindowTitle(f"SWR — {self.model.title}")
+        self._swr_win.rerun()
 
     def currents(self):
         r = self._calc()

@@ -88,3 +88,45 @@ def test_pattern_cuts_over_ground(qapp):
     el = engine.calculate(m, cut="elevation", at_angle=0.0)
     assert el.far_field.peak_dbi > 0
     assert len(el.far_field.plot_angle) > 100
+
+
+@needs_ezcalc
+def test_sweep_settings_persist_and_rerun(qapp, tmp_path, monkeypatch):
+    """The sweep range must stick so the antenna can be adjusted and re-swept
+    repeatedly, keeping the previous trace for comparison."""
+    from PySide6 import QtCore
+    from ezenec.app import ControlCenter, SwrPlot
+    QtCore.QCoreApplication.setOrganizationName("ezenec-test")
+    st = QtCore.QSettings("ezenec", "ezenec")
+    st.clear()
+
+    w = ControlCenter(str(EXAMPLES / "Bydipole1.ez"))
+    w.sweep_start, w.sweep_stop, w.sweep_steps, w.sweep_z0 = 13.9, 14.3, 5, 50.0
+    w._save_sweep_settings()
+
+    sp = SwrPlot(w)
+    sp.rerun()
+    xs1, ys1 = sp.traces[-1][1], sp.traces[-1][2]
+
+    # adjust the antenna, then re-run with NO new prompt
+    wire = w.model.wires[0]
+    e2 = list(wire.end2); e2[1] *= 0.97; wire.end2 = tuple(e2)
+    sp.rerun()
+
+    assert len(sp.traces) == 2, "previous trace kept for comparison"
+    assert sp.traces[-1][1] == xs1, "same frequency points across runs"
+    assert sp.traces[-1][2] != ys1, "shortening the antenna must change SWR"
+    assert "min SWR" in sp.lbl.text()
+
+    # a fresh window (app restart) picks the settings back up
+    w2 = ControlCenter(str(EXAMPLES / "Bydipole1.ez"))
+    assert (w2.sweep_start, w2.sweep_stop, w2.sweep_steps) == (13.9, 14.3, 5)
+
+
+def test_sweep_bandwidth_helper(qapp):
+    from ezenec.app import SwrPlot
+    xs = [14.0 + 0.01 * i for i in range(21)]
+    ys = [3.0 - 0.2 * i if i <= 10 else 1.0 + 0.2 * (i - 10) for i in range(21)]
+    lo, hi = SwrPlot._bandwidth(xs, ys, 2.0)
+    assert 14.0 < lo < 14.1 and 14.1 < hi < 14.2 and hi > lo
+    assert SwrPlot._bandwidth(xs, [5.0] * 21, 2.0) is None

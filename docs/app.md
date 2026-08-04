@@ -29,7 +29,15 @@ edit it) plus action buttons.
 - **Src Dat** — feedpoint impedance and SWR at the model frequency.
 - **FF Plot** — 2D polar pattern (QPainter) with dB rings, F/B, and a live
   mouse cursor readout.
-- **SWR** — SWR-vs-frequency sweep (prompts start/stop), rectangular plot.
+- **SWR** — SWR-vs-frequency sweep built for iterative tuning. The range,
+  step count and reference Z0 are asked once, then **remembered** (persisted via
+  QSettings, so they survive restarts). The window stays open with **Re-run
+  sweep** (or F5): adjust the antenna, hit it again, and the new trace is drawn
+  over the previous one (older traces fade to grey) so the effect of the change
+  is immediate. Shows min-SWR frequency and 2:1 bandwidth, dashed 2:1/3:1
+  reference lines, and a marker at the model frequency. **Settings…** changes
+  the range; **Clear history** drops the old traces. Edit ▸ SWR Sweep Setup
+  reaches the same dialog.
 - **Currents** — per-segment current magnitude (mA, RMS) and phase.
 - **Wires / Sources** — editable tables in the model's display units.
 - **Edit menu** — frequency and ground type (free space / perfect / real
