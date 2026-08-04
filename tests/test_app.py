@@ -219,3 +219,30 @@ def test_wires_editor_awg_gauge(qapp):
     ezfile.write(m, tf)
     assert ezfile.read(tf).wires[0].gauge == 14
     os.remove(tf)
+
+
+def test_sweep_settings_saved_in_model(qapp, tmp_path):
+    """The SWR sweep range and reference Z0 must persist through Save As /
+    reopen -- they live on the model, not just app-global settings.
+    (Field-test: set 14-14.35 MHz and 75 ohm on Bydipole1, it kept reverting.)"""
+    import math
+    from wiresmith import ezfile
+    from wiresmith.app import ControlCenter
+
+    w = ControlCenter(str(EXAMPLES / "Bydipole1.ez"))
+    w.sweep_start, w.sweep_stop, w.sweep_steps, w.sweep_z0 = 14.0, 14.35, 15, 75.0
+    w._store_sweep_to_model()
+    assert w.model.swr_z0 == 75.0 and w.model.swr_start == 14.0
+
+    p = tmp_path / "tuned.ez"
+    ezfile.write(w.model, str(p))
+    m = ezfile.read(str(p))
+    assert math.isclose(m.swr_start, 14.0, abs_tol=1e-4)
+    assert math.isclose(m.swr_stop, 14.35, abs_tol=1e-4)
+    assert m.swr_steps == 15
+    assert math.isclose(m.swr_z0, 75.0, abs_tol=1e-4)
+
+    # a fresh window adopts them on open
+    w2 = ControlCenter(str(p))
+    assert w2.sweep_z0 == pytest.approx(75.0, abs=1e-4)
+    assert w2.sweep_steps == 15

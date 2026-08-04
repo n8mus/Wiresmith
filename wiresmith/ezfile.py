@@ -192,6 +192,10 @@ class Model:
     pstep: float = 1.0
     pangle: float = 0.0
     ptype: str = "A"
+    swr_z0: float = 50.0          # SWR reference (EZNEC "Alt SWR Z0")
+    swr_start: float | None = None  # SWR sweep range, MHz (None = unset)
+    swr_stop: float | None = None
+    swr_steps: int = 21
     raw_header: dict = field(default_factory=dict)  # full parsed header
 
 
@@ -217,6 +221,7 @@ def read(path: str) -> Model:
         ltype=_s(h["ltype"]),
         pstep=h["pstep"],
         pangle=h["pangle"],
+        swr_z0=h["swrz0"] if h["swrz0"] and h["swrz0"] > 0 else 50.0,
         ptype=_s(h["ptype"]) if _s(h["ptype"]) in "AE3" else "A",
         raw_header={k: (v.decode("latin1", "replace") if isinstance(v, bytes) else v)
                     for k, v in h.items()},
@@ -320,6 +325,12 @@ def read(path: str) -> Model:
                     ln.b1_cfg = _s(c1) if _s(c1) in "SPT" else "S"
                     ln.b2_cfg = _s(c2) if _s(c2) in "SPT" else "S"
                 m.lnets.append(ln)
+        elif btype == 11 and blen == 340:  # AutoEZ-style sweep block (ours)
+            _t, _l, _r, _dl, _fif, _pp, _sc, _df, _af, _fl, fstart, fstop, fstep = \
+                struct.unpack_from("<hlBlhhhhhlfff", data, pos)
+            if fstop > 0:
+                m.swr_start, m.swr_stop = fstart, fstop
+                m.swr_steps = int(round((fstop - fstart) / fstep)) + 1 if fstep > 0 else 21
         elif btype == 18 and nof > 0:  # virtual segments: VWnr once, then segs
             p = pos + _BH.size
             m.virtual_wire = struct.unpack_from("<l", data, p)[0]
@@ -364,7 +375,7 @@ def write(model: Model, path: str,
         ck=MAGIC_CK, units=b"M", prange=b"F", oldppol=b"T", ordb=1304.0,
         pstart=0.0, pend=360.0, oldltype=b"Z", gwdist=0.0, gwz=0.0,
         lnettype=m.lnettype.encode()[:1] or b"Z", analres=m.pstep, refdb=0.0,
-        wrho=m.wire_rho, wmu=m.wire_mu, np=0, arrayfiles=0, swrz0=75.0,
+        wrho=m.wire_rho, wmu=m.wire_mu, np=0, arrayfiles=0, swrz0=m.swr_z0,
         vercode=49, diaunits=b"L", ltype=m.ltype.encode()[:1], ppol=1,
         nt=len(m.tlines), ptype=m.ptype.encode()[:1], ganal=m.ganal.encode()[:1] or b"H",
         zsum=0.0, visum=0.0, dbsum=0.0, pstep3d=5.0, miscflags=0,
@@ -423,6 +434,10 @@ def write(model: Model, path: str,
         specs = (fif + df).encode("latin1").ljust(301, b"\0")[:301]
         out += _T5.pack(11, 340, 1, 16, len(fif), 0, 0, len(df), 0,
                         SWEEP_FLAGS, m.freq_mhz, 0.0, 0.0, specs, 12345)
+    elif m.swr_start is not None and m.swr_stop is not None:
+        step = ((m.swr_stop - m.swr_start) / (m.swr_steps - 1)) if m.swr_steps > 1 else 0.0
+        out += _T5.pack(11, 340, 1, 16, 0, 0, 0, 0, 0, 0,
+                        m.swr_start, m.swr_stop, step, b"\0" * 301, 12345)
 
     if any(t.loss_db_per_m for t in m.tlines):
         nt = len(m.tlines)

@@ -910,6 +910,7 @@ class ControlCenter(QtWidgets.QMainWindow):
         ("Wires", "_wires"), ("Sources", "_sources"), ("Loads", "_loads"),
         ("Trans Lines", "_tls"), ("Transformers", "_xfmr"), ("L Networks", "_lnet"),
         ("Ground Type", "_gnd"), ("Wire Loss", "_wloss"), ("Units", "_units"),
+        ("SWR Ref Z0", "_swrz0"),
     ]
 
     def __init__(self, path=None):
@@ -1004,6 +1005,9 @@ class ControlCenter(QtWidgets.QMainWindow):
             "_xfmr": f"{len(m.transformers)} Transformers", "_lnet": f"{len(m.lnets)} L Networks",
             "_gnd": gnd, "_wloss": WireLossEditor.describe(m),
             "_units": un,
+            "_swrz0": f"{self.sweep_z0:g} \u03a9"
+                      + (f"   (sweep {self.sweep_start:g}\u2013{self.sweep_stop:g} MHz)"
+                         if self.sweep_start else ""),
         }
         for r, (_, key) in enumerate(self.ROWS):
             self.tbl.item(r, 1).setText(vals.get(key, ""))
@@ -1021,7 +1025,23 @@ class ControlCenter(QtWidgets.QMainWindow):
             self.model = ezfile.read(p); self.path = p
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Open failed", str(e)); return
+        self._load_sweep_from_model()
         self._refresh(); self.status.showMessage(f"Opened {p}", 4000)
+
+    def _load_sweep_from_model(self):
+        """Adopt the model's saved SWR sweep range + reference Z0, if it has them."""
+        m = self.model
+        if m.swr_start is not None and m.swr_stop is not None:
+            self.sweep_start, self.sweep_stop = m.swr_start, m.swr_stop
+            self.sweep_steps = m.swr_steps
+        self.sweep_z0 = m.swr_z0 or 50.0
+
+    def _store_sweep_to_model(self):
+        """Persist the current sweep range + Z0 into the model so Save writes them."""
+        self.model.swr_start = self.sweep_start
+        self.model.swr_stop = self.sweep_stop
+        self.model.swr_steps = self.sweep_steps
+        self.model.swr_z0 = self.sweep_z0
 
     def save_dialog(self):
         p, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save model", self.path or "",
@@ -1030,6 +1050,7 @@ class ControlCenter(QtWidgets.QMainWindow):
             return
         if not p.lower().endswith(".ez"):
             p += ".ez"
+        self._store_sweep_to_model()
         try:
             ezfile.write(self.model, p); self.path = p
         except Exception as e:
@@ -1049,7 +1070,8 @@ class ControlCenter(QtWidgets.QMainWindow):
         {"_wires": self.edit_wires, "_sources": self.edit_sources,
          "_loads": self.edit_loads, "_freq": self.edit_freq, "_wl": self.edit_freq,
          "_gnd": self.edit_ground, "_wloss": self.edit_wireloss,
-         "_units": self.edit_units}.get(key, lambda: None)()
+         "_units": self.edit_units,
+         "_swrz0": self.sweep_dialog}.get(key, lambda: None)()
 
     def edit_wires(self):
         d = WiresEditor(self.model, self)
@@ -1196,6 +1218,8 @@ class ControlCenter(QtWidgets.QMainWindow):
         (self.sweep_start, self.sweep_stop,
          self.sweep_steps, self.sweep_z0) = d.values()
         self._save_sweep_settings()
+        self._store_sweep_to_model()
+        self._refresh()
         return True
 
     def _save_sweep_settings(self):
