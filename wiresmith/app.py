@@ -662,6 +662,191 @@ class LoadsEditor(QtWidgets.QDialog):
         self.model.ltype = "Z"
 
 
+class _NetEditorBase(QtWidgets.QDialog):
+    """Shared table + Add/Delete/OK/Cancel scaffolding for the network editors."""
+
+    def __init__(self, model: ezfile.Model, title: str, cols: list[str],
+                 nrows: int, note: str = "", parent=None):
+        super().__init__(parent)
+        self.model = model
+        self.setWindowTitle(title)
+        self.resize(80 + 90 * len(cols), 280)
+        self.t = QtWidgets.QTableWidget(nrows, len(cols))
+        self.t.setHorizontalHeaderLabels(cols)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(self.t)
+        if note:
+            lbl = QtWidgets.QLabel(note)
+            lbl.setWordWrap(True); lbl.setStyleSheet("color:#666")
+            lay.addWidget(lbl)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
+        row = QtWidgets.QHBoxLayout()
+        add = QtWidgets.QPushButton("Add"); rm = QtWidgets.QPushButton("Delete")
+        add.clicked.connect(lambda: self.t.insertRow(self.t.rowCount()))
+        rm.clicked.connect(lambda: self.t.removeRow(self.t.currentRow()))
+        row.addWidget(add); row.addWidget(rm); row.addStretch(); row.addWidget(bb)
+        lay.addLayout(row)
+
+    def _set(self, r: int, c: int, v) -> None:
+        self.t.setItem(r, c, QtWidgets.QTableWidgetItem(v if isinstance(v, str) else f"{v:g}"))
+
+    def _txt(self, r: int, c: int) -> str:
+        it = self.t.item(r, c)
+        return it.text().strip() if it else ""
+
+    def _remember(self, objs: list) -> None:
+        """Snapshot the displayed text so untouched rows keep their original
+        objects bit-exactly (the display rounds float32 file values)."""
+        self._orig = [( [self._txt(r, c) for c in range(self.t.columnCount())], o)
+                      for r, o in enumerate(objs)]
+
+    def _unchanged(self, r: int):
+        if r < len(getattr(self, "_orig", [])):
+            texts, obj = self._orig[r]
+            if [self._txt(r, c) for c in range(self.t.columnCount())] == texts:
+                return obj
+        return None
+
+
+_FT_PER_100 = 30.48   # dB/100ft <-> dB/m
+
+
+class TransLinesEditor(_NetEditorBase):
+    """EZNEC-style transmission-line table. Length: number = physical length in
+    display units, "90d" = electrical degrees, "A"/blank = actual end-to-end
+    distance. End 2 wire also accepts S (shorted stub) or O (open stub)."""
+
+    def __init__(self, model: ezfile.Model, parent=None):
+        u, f = model.units, model.freq_mhz
+        un = units.NAMES.get(u, "m")
+        cols = ["Wire 1", "% 1", "Wire 2 (or S/O)", "% 2", "Z0 (Ω)",
+                f"Length ({un}, \"90d\", or A)", "VF", "Loss dB/100ft", "Loss @ MHz", "Rev?"]
+        super().__init__(model, "Transmission Lines", cols, len(model.tlines),
+                         'Length: a number = physical length; "90d" = electrical degrees; '
+                         '"A" or blank = the actual distance between the connection points. '
+                         'Wire 2 "S" = shorted stub, "O" = open stub. Rev? Y swaps the '
+                         "conductors (crossed line). Loss is matched-line loss in dB per "
+                         "100 ft at the given frequency (scales as √f).", parent)
+        for r, tl in enumerate(model.tlines):
+            self._set(r, 0, tl.wnr1); self._set(r, 1, tl.pct1)
+            self._set(r, 2, {-1: "S", -2: "O"}.get(tl.wnr2, f"{tl.wnr2:g}"))
+            self._set(r, 3, tl.pct2); self._set(r, 4, tl.z0)
+            if tl.length_m is not None:
+                self._set(r, 5, f"{units.m_to_disp(tl.length_m, u, f):.5g}")
+            elif tl.length_deg is not None:
+                self._set(r, 5, f"{tl.length_deg:g}d")
+            else:
+                self._set(r, 5, "A")
+            self._set(r, 6, tl.vf)
+            self._set(r, 7, tl.loss_db_per_m * _FT_PER_100)
+            self._set(r, 8, tl.loss_freq_mhz or model.freq_mhz)
+            self._set(r, 9, "Y" if tl.reversed else "N")
+        self._remember(model.tlines)
+
+    def apply(self):
+        u, f = self.model.units, self.model.freq_mhz
+        tls = []
+        for r in range(self.t.rowCount()):
+            orig = self._unchanged(r)
+            if orig is not None:
+                tls.append(orig)
+                continue
+            try:
+                w1 = int(float(self._txt(r, 0)))
+                p1 = float(self._txt(r, 1))
+                w2t = self._txt(r, 2).upper()
+                w2 = {"S": -1, "O": -2}.get(w2t)
+                w2 = int(float(w2t)) if w2 is None else w2
+                p2 = float(self._txt(r, 3) or "0")
+                z0 = float(self._txt(r, 4))
+                vf = float(self._txt(r, 6) or "1")
+                loss = float(self._txt(r, 7) or "0") / _FT_PER_100
+                lossf = float(self._txt(r, 8) or "0")
+            except ValueError:
+                continue
+            ltxt = self._txt(r, 5).upper().rstrip("°")
+            lm = ldeg = None
+            if ltxt and ltxt != "A":
+                if ltxt.endswith("D"):
+                    ldeg = float(ltxt[:-1])
+                else:
+                    lm = units.disp_to_m(float(ltxt), u, f)
+            tls.append(ezfile.TransLine(w1, p1, w2, p2, abs(z0), lm, ldeg, vf,
+                                        self._txt(r, 9).upper().startswith("Y") or z0 < 0,
+                                        loss, lossf))
+        self.model.tlines = tls
+
+
+class TransformersEditor(_NetEditorBase):
+    """Ideal two-port transformers; impedance ratio = P1 Z0 : P2 Z0."""
+
+    def __init__(self, model: ezfile.Model, parent=None):
+        cols = ["P1 Wire", "P1 %", "P1 Z0 (Ω)", "P2 Wire", "P2 %", "P2 Z0 (Ω)"]
+        super().__init__(model, "Transformers", cols, len(model.transformers),
+                         "Ideal transformer: turns ratio = √(P1 Z0 / P2 Z0). "
+                         "A negative P2 Z0 reverses the winding polarity.", parent)
+        for r, x in enumerate(model.transformers):
+            for c, v in enumerate((x.p1_wire, x.p1_pct, x.p1_z,
+                                   x.p2_wire, x.p2_pct, x.p2_z)):
+                self._set(r, c, v)
+        self._remember(model.transformers)
+
+    def apply(self):
+        xs = []
+        for r in range(self.t.rowCount()):
+            orig = self._unchanged(r)
+            if orig is not None:
+                xs.append(orig)
+                continue
+            try:
+                w1 = int(float(self._txt(r, 0))); p1 = float(self._txt(r, 1))
+                z1 = float(self._txt(r, 2))
+                w2 = int(float(self._txt(r, 3))); p2 = float(self._txt(r, 4))
+                z2 = float(self._txt(r, 5))
+            except ValueError:
+                continue
+            xs.append(ezfile.Transformer(w1, p1, w2, p2, z1, z2))
+        self.model.transformers = xs
+
+
+class LNetsEditor(_NetEditorBase):
+    """L networks with fixed R+jX branches (RLC-type networks are preserved)."""
+
+    def __init__(self, model: ezfile.Model, parent=None):
+        cols = ["P1 Wire", "P1 %", "P2 Wire", "P2 %",
+                "Ser R (Ω)", "Ser X (Ω)", "Shunt R (Ω)", "Shunt X (Ω)"]
+        self._zrows = [ln for ln in model.lnets if ln.kind == "Z"]
+        super().__init__(model, "L Networks", cols, len(self._zrows),
+                         "Series branch between port 1 and port 2; shunt branch across "
+                         "port 2. Only R+jX networks are edited here; RLC-type networks "
+                         "in the model are preserved.", parent)
+        for r, ln in enumerate(self._zrows):
+            for c, v in enumerate((ln.p1_wire, ln.p1_pct, ln.p2_wire, ln.p2_pct,
+                                   ln.b1_z.real, ln.b1_z.imag,
+                                   ln.b2_z.real, ln.b2_z.imag)):
+                self._set(r, c, v)
+        self._remember(self._zrows)
+
+    def apply(self):
+        keep = [ln for ln in self.model.lnets if ln.kind != "Z"]
+        for r in range(self.t.rowCount()):
+            orig = self._unchanged(r)
+            if orig is not None:
+                keep.append(orig)
+                continue
+            try:
+                w1 = int(float(self._txt(r, 0))); p1 = float(self._txt(r, 1))
+                w2 = int(float(self._txt(r, 2))); p2 = float(self._txt(r, 3))
+                vals = [float(self._txt(r, c) or "0") for c in (4, 5, 6, 7)]
+            except ValueError:
+                continue
+            keep.append(ezfile.LNetwork(w1, p1, w2, p2, "Z",
+                                        complex(vals[0], vals[1]),
+                                        complex(vals[2], vals[3])))
+        self.model.lnets = keep
+
+
 class WireLossEditor(QtWidgets.QDialog):
     """Wire conductivity: material presets or a user resistivity/permeability."""
 
@@ -919,6 +1104,7 @@ class ControlCenter(QtWidgets.QMainWindow):
             ezfile.Wire((0, -5, 0), (0, 5, 0), 0.001, 21)],
             sources=[ezfile.Source(1, 50, 1, 0, "V")])
         self.path = None
+        self._dirty = False
         self._plots = []
         self._swr_win = None
         self._cut = "azimuth"
@@ -939,14 +1125,20 @@ class ControlCenter(QtWidgets.QMainWindow):
         mb = self.menuBar()
         fm = mb.addMenu("&File")
         fm.addAction("Open…", self.open_dialog, "Ctrl+O")
-        fm.addAction("Save As…", self.save_dialog, "Ctrl+S")
+        fm.addAction("Save", self.save, "Ctrl+S")
+        fm.addAction("Save As…", self.save_dialog, "Ctrl+Shift+S")
         fm.addSeparator()
+        fm.addAction("Import NEC deck…", self.import_nec)
         fm.addAction("Export NEC deck…", self.export_nec)
         fm.addSeparator()
         fm.addAction("Exit", self.close)
         em = mb.addMenu("&Edit")
         em.addAction("Wires…", self.edit_wires)
         em.addAction("Sources…", self.edit_sources)
+        em.addAction("Loads…", self.edit_loads)
+        em.addAction("Trans Lines…", self.edit_tls)
+        em.addAction("Transformers…", self.edit_xfmrs)
+        em.addAction("L Networks…", self.edit_lnets)
         em.addAction("Frequency…", self.edit_freq)
         em.addAction("Ground…", self.edit_ground)
         em.addAction("Wire Loss…", self.edit_wireloss)
@@ -958,13 +1150,14 @@ class ControlCenter(QtWidgets.QMainWindow):
         h = QtWidgets.QHBoxLayout(central)
 
         side = QtWidgets.QVBoxLayout()
-        for label, slot in [("Open", self.open_dialog), ("Save As", self.save_dialog),
+        for label, slot in [("Open", self.open_dialog), ("Save", self.save),
                             (None, None), ("Src Dat", self.src_dat), ("FF Plot", self.ff_plot),
                             ("SWR", self.swr_plot), ("FF 3D", self.ff_plot3d),
                             ("Currents", self.currents),
                             ("View Ant", self.view_antenna),
                             (None, None), ("Wires", self.edit_wires),
                             ("Sources", self.edit_sources), ("Loads", self.edit_loads),
+                            ("Trans Lines", self.edit_tls), ("Networks", self.edit_lnets),
                             ("Wire Loss", self.edit_wireloss)]:
             if label is None:
                 side.addSpacing(12); continue
@@ -996,8 +1189,9 @@ class ControlCenter(QtWidgets.QMainWindow):
         wl = units.C_M_MHZ / m.freq_mhz
         gnd = {"F": "Free Space", "P": "Perfect"}.get(
             m.ground, f"Real/{'Sommerfeld' if m.ganal in ('H', 'F') else 'MININEC'}")
+        star = "*" if self._dirty else ""
         vals = {
-            "_file": (self.path.split("/")[-1] if self.path else "(unsaved)"),
+            "_file": (self.path.split("/")[-1] if self.path else "(unsaved)") + star,
             "_freq": f"{m.freq_mhz:g} MHz", "_wl": f"{wl:.4g} m",
             "_wires": f"{len(m.wires)} Wires, {sum(w.segments for w in m.wires)} segments",
             "_sources": f"{len(m.sources)} Source(s)", "_loads": f"{len(m.loads)} Loads",
@@ -1011,7 +1205,11 @@ class ControlCenter(QtWidgets.QMainWindow):
         }
         for r, (_, key) in enumerate(self.ROWS):
             self.tbl.item(r, 1).setText(vals.get(key, ""))
-        self.setWindowTitle(f"Wiresmith — {m.title}")
+        self.setWindowTitle(f"Wiresmith — {m.title}{star}")
+
+    def _mark_dirty(self):
+        self._dirty = True
+        self._refresh()
 
     # ---- file ----
     def open_dialog(self):
@@ -1025,6 +1223,7 @@ class ControlCenter(QtWidgets.QMainWindow):
             self.model = ezfile.read(p); self.path = p
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Open failed", str(e)); return
+        self._dirty = False
         self._load_sweep_from_model()
         self._refresh(); self.status.showMessage(f"Opened {p}", 4000)
 
@@ -1043,6 +1242,12 @@ class ControlCenter(QtWidgets.QMainWindow):
         self.model.swr_steps = self.sweep_steps
         self.model.swr_z0 = self.sweep_z0
 
+    def save(self):
+        """Plain Save: overwrite the current file, or fall through to Save As."""
+        if not self.path:
+            self.save_dialog(); return
+        self._write(self.path)
+
     def save_dialog(self):
         p, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save model", self.path or "",
                                                      "EZNEC models (*.ez)")
@@ -1050,12 +1255,50 @@ class ControlCenter(QtWidgets.QMainWindow):
             return
         if not p.lower().endswith(".ez"):
             p += ".ez"
+        self._write(p)
+
+    def _write(self, p):
         self._store_sweep_to_model()
         try:
             ezfile.write(self.model, p); self.path = p
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Save failed", str(e)); return
+        self._dirty = False
         self._refresh(); self.status.showMessage(f"Saved {p}", 4000)
+
+    def closeEvent(self, ev):
+        if self._dirty:
+            r = QtWidgets.QMessageBox.question(
+                self, "Unsaved changes",
+                "The model has unsaved changes. Save before closing?",
+                QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Discard
+                | QtWidgets.QMessageBox.Cancel, QtWidgets.QMessageBox.Save)
+            if r == QtWidgets.QMessageBox.Save:
+                self.save()
+                if self._dirty:            # save was cancelled or failed
+                    ev.ignore(); return
+            elif r == QtWidgets.QMessageBox.Cancel:
+                ev.ignore(); return
+        super().closeEvent(ev)
+
+    def import_nec(self):
+        from . import necimport
+        p, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Import NEC deck", "", "NEC decks (*.nec *.NEC *.txt);;All files (*)")
+        if not p:
+            return
+        try:
+            model, warns = necimport.read(p)
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(self, "Import failed", str(e)); return
+        self.model, self.path = model, None
+        self._dirty = True
+        self._load_sweep_from_model()
+        self._refresh()
+        msg = f"Imported {p}"
+        if warns:
+            QtWidgets.QMessageBox.warning(self, "Imported with notes", "\n\n".join(warns))
+        self.status.showMessage(msg, 4000)
 
     def export_nec(self):
         from . import necdeck
@@ -1069,6 +1312,7 @@ class ControlCenter(QtWidgets.QMainWindow):
         key = self.ROWS[r][1]
         {"_wires": self.edit_wires, "_sources": self.edit_sources,
          "_loads": self.edit_loads, "_freq": self.edit_freq, "_wl": self.edit_freq,
+         "_tls": self.edit_tls, "_xfmr": self.edit_xfmrs, "_lnet": self.edit_lnets,
          "_gnd": self.edit_ground, "_wloss": self.edit_wireloss,
          "_units": self.edit_units,
          "_swrz0": self.sweep_dialog}.get(key, lambda: None)()
@@ -1076,22 +1320,37 @@ class ControlCenter(QtWidgets.QMainWindow):
     def edit_wires(self):
         d = WiresEditor(self.model, self)
         if d.exec() == QtWidgets.QDialog.Accepted:
-            d.apply(); self._refresh()
+            d.apply(); self._mark_dirty()
 
     def edit_sources(self):
         d = SourcesEditor(self.model, self)
         if d.exec() == QtWidgets.QDialog.Accepted:
-            d.apply(); self._refresh()
+            d.apply(); self._mark_dirty()
 
     def edit_loads(self):
         d = LoadsEditor(self.model, self)
         if d.exec() == QtWidgets.QDialog.Accepted:
-            d.apply(); self._refresh()
+            d.apply(); self._mark_dirty()
+
+    def edit_tls(self):
+        d = TransLinesEditor(self.model, self)
+        if d.exec() == QtWidgets.QDialog.Accepted:
+            d.apply(); self._mark_dirty()
+
+    def edit_xfmrs(self):
+        d = TransformersEditor(self.model, self)
+        if d.exec() == QtWidgets.QDialog.Accepted:
+            d.apply(); self._mark_dirty()
+
+    def edit_lnets(self):
+        d = LNetsEditor(self.model, self)
+        if d.exec() == QtWidgets.QDialog.Accepted:
+            d.apply(); self._mark_dirty()
 
     def edit_wireloss(self):
         d = WireLossEditor(self.model, self)
         if d.exec() == QtWidgets.QDialog.Accepted:
-            d.apply(); self._refresh()
+            d.apply(); self._mark_dirty()
 
     def edit_units(self):
         opts = ["m", "mm", "ft", "in", "wl"]
@@ -1100,7 +1359,7 @@ class ControlCenter(QtWidgets.QMainWindow):
         item, ok = QtWidgets.QInputDialog.getItem(self, "Units", "Display units:", opts, cur, False)
         if ok:
             self.model.units = codes[opts.index(item)]
-            self._refresh()
+            self._mark_dirty()
 
     def view_antenna(self):
         w = AntennaView(self.model); w.show(); self._plots.append(w)
@@ -1109,7 +1368,7 @@ class ControlCenter(QtWidgets.QMainWindow):
         v, ok = QtWidgets.QInputDialog.getDouble(self, "Frequency", "Frequency (MHz):",
                                                  self.model.freq_mhz, 0.001, 1e5, 4)
         if ok:
-            self.model.freq_mhz = v; self._refresh()
+            self.model.freq_mhz = v; self._mark_dirty()
 
     def edit_ground(self):
         opts = ["Free Space", "Perfect", "Real (High Accuracy)", "Real (MININEC)"]
@@ -1123,7 +1382,7 @@ class ControlCenter(QtWidgets.QMainWindow):
             self.model.ganal = "H" if i == 2 else "M"
             if not self.model.media:
                 self.model.media = [ezfile.Medium(0.005, 13.0)]
-        self._refresh()
+        self._mark_dirty()
 
     # ---- compute ----
     def _precheck(self) -> bool:
@@ -1219,7 +1478,7 @@ class ControlCenter(QtWidgets.QMainWindow):
          self.sweep_steps, self.sweep_z0) = d.values()
         self._save_sweep_settings()
         self._store_sweep_to_model()
-        self._refresh()
+        self._mark_dirty()
         return True
 
     def _save_sweep_settings(self):

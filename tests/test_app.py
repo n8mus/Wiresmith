@@ -246,3 +246,90 @@ def test_sweep_settings_saved_in_model(qapp, tmp_path):
     w2 = ControlCenter(str(p))
     assert w2.sweep_z0 == pytest.approx(75.0, abs=1e-4)
     assert w2.sweep_steps == 15
+
+
+def test_network_editors_round_trip(qapp):
+    """TL / transformer / L-network table editors populate from the model and
+    write edited rows back."""
+    from wiresmith import ezfile
+    from wiresmith.app import LNetsEditor, TransformersEditor, TransLinesEditor
+    m = ezfile.Model(wires=[ezfile.Wire((0, -5, 9), (0, 5, 9), 0.002, 21),
+                            ezfile.Wire((2, -5, 9), (2, 5, 9), 0.002, 21)])
+    m.tlines = [ezfile.TransLine(1, 50, 2, 50, 450.0, 12.5, None, 0.66,
+                                 True, 0.55 / 30.48, 14.0)]
+    m.transformers = [ezfile.Transformer(1, 50, 2, 50, 50.0, 200.0)]
+    m.lnets = [ezfile.LNetwork(1, 50, 2, 50, "Z", complex(0, 43), complex(0, -95))]
+
+    d = TransLinesEditor(m)
+    assert d.t.item(0, 4).text() == "450"
+    assert d.t.item(0, 9).text() == "Y"
+    d.t.item(0, 4).setText("300")               # change Z0
+    d.t.item(0, 5).setText("90d")               # electrical length
+    d.apply()
+    t = m.tlines[0]
+    assert t.z0 == 300 and t.length_deg == 90 and t.length_m is None
+    assert t.reversed and t.vf == 0.66
+    assert t.loss_db_per_m == pytest.approx(0.55 / 30.48)
+
+    d = TransformersEditor(m)
+    d.t.item(0, 5).setText("450")
+    d.apply()
+    assert m.transformers[0].p2_z == 450
+
+    d = LNetsEditor(m)
+    assert d.t.item(0, 5).text() == "43"
+    d.t.item(0, 7).setText("-120")
+    d.apply()
+    assert m.lnets[0].b2_z == complex(0, -120)
+    assert m.lnets[0].b1_z == complex(0, 43)
+
+
+def test_plain_save_and_dirty_marker(qapp, tmp_path):
+    """Edits mark the model dirty (asterisk); Save overwrites the current file
+    and clears the flag; reopening sees the change."""
+    from wiresmith import ezfile
+    from wiresmith.app import ControlCenter
+    w = ControlCenter()
+    p = str(tmp_path / "t.ez")
+    w._write(p)
+    assert not w._dirty and w.path == p
+    w.model.freq_mhz = 7.2
+    w._mark_dirty()
+    assert w._dirty
+    assert w.tbl.item(0, 1).text().endswith("*")
+    assert w.windowTitle().endswith("*")
+    w.save()                                    # plain save, no dialog
+    assert not w._dirty
+    assert ezfile.read(p).freq_mhz == pytest.approx(7.2)
+    assert not w.tbl.item(0, 1).text().endswith("*")
+
+
+def test_import_nec_deck(qapp, tmp_path):
+    """File > Import NEC parses a deck into the live model, unsaved."""
+    from wiresmith import necdeck
+    from wiresmith.app import ControlCenter
+    w = ControlCenter()
+    deck = tmp_path / "d.nec"
+    deck.write_text(necdeck.generate(w.model))
+    from wiresmith import necimport
+    m2, warns = necimport.read(str(deck))
+    w.model, w.path = m2, None
+    w._dirty = True
+    w._refresh()
+    assert not warns
+    assert w.tbl.item(0, 1).text() == "(unsaved)*"
+    assert len(w.model.wires) == 1
+
+
+def test_network_editor_no_edit_apply_is_bit_exact(qapp):
+    """OK without touching anything must not perturb float32 file values
+    through the rounded display text."""
+    from wiresmith import ezfile
+    from wiresmith.app import LNetsEditor, TransformersEditor, TransLinesEditor
+    p = str(EXAMPLES / "4Square TL ARRL Example.ez")
+    m, orig = ezfile.read(p), ezfile.read(p)
+    for E in (TransLinesEditor, TransformersEditor, LNetsEditor):
+        E(m).apply()
+    assert m.tlines == orig.tlines
+    assert m.transformers == orig.transformers
+    assert m.lnets == orig.lnets

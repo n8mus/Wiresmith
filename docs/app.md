@@ -25,7 +25,18 @@ A working EZNEC-style antenna modeler over the ezcalc engine.
 ## Control Center
 The main window mirrors EZNEC's: a model-summary table (double-click a row to
 edit it) plus action buttons.
-- **Open / Save As** — .EZ models; **Export NEC deck** for the ezcalc deck.
+- **Open / Save / Save As** — .EZ models. **Save (Ctrl+S)** overwrites the
+  current file; Save As (Ctrl+Shift+S) picks a new one. Any edit marks the
+  model modified — an asterisk appears on the title bar and the File row —
+  and closing with unsaved changes prompts Save/Discard/Cancel.
+- **Import NEC deck… / Export NEC deck…** — round-trip .nec card decks.
+  Import handles CM/CE, GW, GS scaling, GE, GN (incl. our GN 3 MININEC
+  extension), FR, EX (peak→RMS ÷√2), LD 0/1/4/5, TL, and recognizes EZNEC's
+  current-source idiom (gyrator NT + distant host wire → an I-type source).
+  Cards that would silently change the physics if dropped (GM/GR/GX
+  transforms, patches, incident-wave EX, general NT) refuse with a clear
+  message; benign compromises (multi-frequency FR, whole-wire loads) import
+  with a notes dialog. See `wiresmith/necimport.py`.
 - **Src Dat** — feedpoint impedance and SWR at the model frequency.
 - **FF Plot** — 2D polar pattern (QPainter) with dB rings, F/B, and a live
   mouse cursor readout.
@@ -45,7 +56,13 @@ edit it) plus action buttons.
   the range; **Clear history** drops the old traces. Edit ▸ SWR Sweep Setup
   reaches the same dialog.
 - **Currents** — per-segment current magnitude (mA, RMS) and phase.
-- **Wires / Sources** — editable tables in the model's display units.
+- **Wires / Sources / Loads** — editable tables in the model's display units.
+- **Trans Lines / Networks** — table editors for transmission lines
+  (Z0, physical length or "90d" electrical degrees or A = actual distance,
+  VF, matched loss in dB/100 ft @ MHz, reversed/crossed, S/O stub ends),
+  ideal transformers (per-port Z0; negative P2 reverses polarity), and R+jX
+  L networks (series branch port1→port2, shunt across port 2; RLC-type
+  networks in a file are preserved untouched).
 - **Edit menu** — frequency and ground type (free space / perfect / real
   high-accuracy / real MININEC).
 
@@ -84,10 +101,9 @@ rejects a model, its actual diagnostic (e.g. "SEGMENT 1 LIES IN GROUND PLANE")
 is shown via `engine.EngineError`, instead of a silent failure.
 
 ## Not yet in the GUI
-Loads/TL/transformer/L-network editors (the model layer supports them and they
-compute; only their table editors are pending), near field,
-frequency-sweep pattern overlays, and stepped-diameter correction toggle. The
-engine/file layers already cover these — see PROJECT_OUTLINE.md phases 4–5.
+Near field, frequency-sweep pattern overlays, stepped-diameter correction
+toggle, and σ/εr ground-constant editing. The engine/file layers already
+cover these — see PROJECT_OUTLINE.md phases 4–5.
 
 ## Desktop integration
 `scripts/install-launcher.sh` installs, per-user (no root):
