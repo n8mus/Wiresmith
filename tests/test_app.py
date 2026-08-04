@@ -186,3 +186,36 @@ def test_grounded_vertical_not_flagged(qapp):
     m = ezfile.read(str(EXAMPLES / "Vert1.ez"))
     assert engine.geometry_warnings(m) == []
     engine.pattern_3d(m)  # runs without error
+
+
+def test_wires_editor_awg_gauge(qapp):
+    """The Dia column must show '#12' for AWG wires, accept '#14' entry
+    (setting gauge + the right diameter), accept plain numbers in the model's
+    diameter units, and the gauge must survive save/reopen."""
+    import os
+    import tempfile
+    from ezenec import ezfile
+    from ezenec.app import WiresEditor
+    from ezenec.necdeck import awg_diameter_m
+
+    m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
+    d = WiresEditor(m, None)
+    assert d.t.item(0, 6).text() == "#12"
+    assert "in" in d.t.horizontalHeaderItem(6).text()   # feet model -> inches
+
+    d.t.item(0, 6).setText("#14")
+    d.apply()
+    assert m.wires[0].gauge == 14
+    assert m.wires[0].diameter_m == pytest.approx(awg_diameter_m(14))
+
+    d2 = WiresEditor(m, None)
+    d2.t.item(0, 6).setText("0.1")                       # 0.1 inch
+    d2.apply()
+    assert m.wires[0].gauge == -1
+    assert m.wires[0].diameter_m == pytest.approx(0.00254)
+
+    m.wires[0].gauge, m.wires[0].diameter_m = 14, awg_diameter_m(14)
+    tf = tempfile.mktemp(suffix=".ez")
+    ezfile.write(m, tf)
+    assert ezfile.read(tf).wires[0].gauge == 14
+    os.remove(tf)

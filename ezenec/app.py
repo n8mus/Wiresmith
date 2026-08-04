@@ -530,19 +530,27 @@ class WiresEditor(QtWidgets.QDialog):
         self.resize(720, 320)
         u, f = model.units, model.freq_mhz
         un = units.NAMES.get(u, "m")
+        dn = units.DIA_NAMES.get(u, "mm")
         cols = [f"End1 X ({un})", f"End1 Y ({un})", f"End1 Z ({un})",
                 f"End2 X ({un})", f"End2 Y ({un})", f"End2 Z ({un})",
-                f"Dia ({units.NAMES.get(u,'mm') if u!='W' else 'wl'})", "Segs"]
+                f"Dia ({dn} or #AWG)", "Segs"]
         self.t = QtWidgets.QTableWidget(len(model.wires), len(cols))
         self.t.setHorizontalHeaderLabels(cols)
         for r, w in enumerate(model.wires):
             vals = [units.m_to_disp(c, u, f) for c in (*w.end1, *w.end2)]
-            vals.append(units.dia_m_to_disp(w.diameter_m, u, f))
             for c, v in enumerate(vals):
                 self.t.setItem(r, c, QtWidgets.QTableWidgetItem(f"{v:.5g}"))
+            if w.gauge >= 0:
+                dia = f"#{w.gauge}"
+            else:
+                dia = f"{units.dia_m_to_disp(w.diameter_m, u, f):.5g}"
+            self.t.setItem(r, 6, QtWidgets.QTableWidgetItem(dia))
             self.t.setItem(r, 7, QtWidgets.QTableWidgetItem(str(w.segments)))
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(self.t)
+        hint = QtWidgets.QLabel(f'Diameter: enter a number in {units.DIA_NAMES.get(u,"mm")} '
+                                f'or an AWG wire size like "#14" or "#12".')
+        hint.setStyleSheet("color:#666"); lay.addWidget(hint)
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         row = QtWidgets.QHBoxLayout()
@@ -553,18 +561,26 @@ class WiresEditor(QtWidgets.QDialog):
         lay.addLayout(row)
 
     def apply(self):
+        from .necdeck import awg_diameter_m
         u, f = self.model.units, self.model.freq_mhz
         wires = []
         for r in range(self.t.rowCount()):
             try:
-                v = [float(self.t.item(r, c).text()) for c in range(7)]
+                v = [float(self.t.item(r, c).text()) for c in range(6)]
+                dia_txt = self.t.item(r, 6).text().strip()
                 segs = int(self.t.item(r, 7).text())
+                if dia_txt.startswith("#"):
+                    gauge = int(dia_txt[1:])
+                    dia_m = awg_diameter_m(gauge)
+                else:
+                    gauge = -1
+                    dia_m = units.dia_disp_to_m(float(dia_txt), u, f)
             except (ValueError, AttributeError):
                 continue
             wires.append(ezfile.Wire(
                 tuple(units.disp_to_m(x, u, f) for x in v[0:3]),
                 tuple(units.disp_to_m(x, u, f) for x in v[3:6]),
-                units.dia_disp_to_m(v[6], u, f), segs))
+                dia_m, segs, gauge))
         if wires:
             self.model.wires = wires
 

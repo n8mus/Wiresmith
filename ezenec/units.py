@@ -8,6 +8,7 @@ C_M_MHZ = 299.7924
 _XYZ = {"M": 1.0, "L": 0.001, "F": 0.3048, "I": 0.0254}
 _DIA = {"M": 0.001, "L": 0.001, "F": 0.0254, "I": 0.0254}
 NAMES = {"M": "m", "L": "mm", "F": "ft", "I": "in", "W": "wl"}
+DIA_NAMES = {"M": "mm", "L": "mm", "F": "in", "I": "in", "W": "wl"}
 
 
 def xyz_factor(units: str, freq_mhz: float) -> float:
