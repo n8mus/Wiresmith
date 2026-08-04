@@ -10,9 +10,13 @@ license = "GPL-2.0-only"
 requires-python = ">=3.12"
 dependencies = ["numpy", "scipy", "pyqtgraph", "PySide6"]
 
+[project.optional-dependencies]
+mcp = ["mcp>=2.0"]
+
 [project.scripts]
 wiresmith = "wiresmith.app:main"
 wiresmith-design = "wiresmith.design.cli:main"
+wiresmith-mcp = "wiresmith.design.mcp:main"
 
 [tool.setuptools.packages.find]
 include = ["wiresmith*"]

@@ -65,3 +65,28 @@ build) — the optimizer, matcher, report, and CLI pick it up automatically.
 
 Tests: `tests/test_design.py` (goal parsing, template validity, resonate
 accuracy, analytic match exactness, full-pipeline + .ez round-trip, CLI smoke).
+
+## MCP server (`wiresmith-mcp`)
+
+The same design layer exposed to AI assistants over the Model Context
+Protocol (`wiresmith/design/mcp.py`, stdio transport, `mcp>=2.0` SDK —
+installed in the venv; declared as the `mcp` optional dependency). The repo's
+`.mcp.json` registers it project-scoped for Claude Code: open a session in
+this directory (approve the server once) and Claude designs antennas
+conversationally — "design me a 40 m inverted-V for my 30-foot trees" runs
+the real engine.
+
+Tools:
+
+| tool             | what it does                                                    |
+|------------------|-----------------------------------------------------------------|
+| list_options     | templates, ground presets, wire/units conventions               |
+| design_antenna   | full pipeline (resonate → tune → evaluate → match → narrative); optional save_path; result kept for save_design |
+| resonate_antenna | fast resonant dimensions only (~1–2 s)                          |
+| evaluate_ez      | feedpoint Z / SWR per source + 3-D pattern peak of a .ez file   |
+| sweep_ez         | SWR sweep of a .ez (defaults to the file's embedded sweep + Z0) |
+| save_design      | write the last design_antenna result as a .ez                   |
+
+Tests: `tests/test_mcp.py` — tool functions directly plus a live stdio
+round-trip (spawn the real server, initialize, list tools, run an
+engine-backed resonate through the protocol).

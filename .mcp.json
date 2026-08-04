@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "wiresmith": {
+      "type": "stdio",
+      "command": "/home/jon/Wiresmith/.venv/bin/wiresmith-mcp"
+    }
+  }
+}
