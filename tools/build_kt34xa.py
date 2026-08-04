@@ -37,36 +37,90 @@ H = 0.0                       # free space first; user sets height in the app
 
 
 def build(l10_uh: float, l15_uh: float, pos10_in: float, pos15_in: float,
-          tip_scale: float = 1.0) -> ezfile.Model:
+          tip_scale: float = 1.0, tmatch: bool = True,
+          bar_in: float = 23.0, rod_gap_in: float = 4.0,
+          tl_z0: float = 390.0, tl_len_in: float = 57.0) -> ezfile.Model:
     m = ezfile.Model(title="KLM KT-34XA 32ft boom", freq_mhz=14.175,
                      ground="F", units="F")
     m.wires, m.sources, m.loads, m.tlines = [], [], [], []
 
-    def add_element(name, segs=31):
+    def _load(w, pct, c_pf, l_uh):
+        m.loads.append(ezfile.Load(w, pct, "RLC", r=0.0, l=l_uh * 1e-6,
+                                   c=c_pf * 1e-12, rlc_config="P"))
+
+    def add_element(name, segs=31, split_at_in=None):
+        """One wire per element — unless split_at_in is given, then three
+        collinear wires so strap junctions land on real wire ends (NEC only
+        connects wires at shared endpoints). Returns the centre wire number."""
         x = BOOM_POS[name] * IN
         half = HALF[name] * IN * (tip_scale if name != "D2" else 1.0)
-        m.wires.append(ezfile.Wire((x, -half, H), (x, half, H), 0.022, segs))
-        w = len(m.wires)
-        if name != "D2":                     # tri-band loading, both halves
-            for pct_off in (+1, -1):
-                for pos_in, c_pf, l_uh in ((pos10_in, C10[name], l10_uh),
-                                           (pos15_in, C15, l15_uh)):
-                    pct = 50.0 + pct_off * (pos_in / HALF[name]) * 50.0
-                    m.loads.append(ezfile.Load(
-                        w, pct, "RLC", r=0.0, l=l_uh * 1e-6, c=c_pf * 1e-12,
-                        rlc_config="P"))
-        return w
+        loading = ((pos10_in, C10.get(name), l10_uh), (pos15_in, C15, l15_uh))
+        if split_at_in is None:
+            m.wires.append(ezfile.Wire((x, -half, H), (x, half, H), 0.022, segs))
+            w = len(m.wires)
+            if name != "D2":
+                for pct_off in (+1, -1):
+                    for pos_in, c_pf, l_uh_ in loading:
+                        pct = 50.0 + pct_off * (pos_in / HALF[name]) * 50.0
+                        _load(w, pct, c_pf, l_uh_)
+            return w
+        bar = split_at_in * IN
+        seg_len = 2 * half / segs
+        outer_segs = max(3, round((half - bar) / seg_len))
+        mid_segs = max(3, round(2 * bar / seg_len)) | 1
+        m.wires.append(ezfile.Wire((x, -half, H), (x, -bar, H), 0.022, outer_segs))
+        wl = len(m.wires)
+        m.wires.append(ezfile.Wire((x, -bar, H), (x, bar, H), 0.022, mid_segs))
+        wc = len(m.wires)
+        m.wires.append(ezfile.Wire((x, bar, H), (x, half, H), 0.022, outer_segs))
+        wr = len(m.wires)
+        for pos_in, c_pf, l_uh_ in loading:      # loads sit outboard of the bars
+            d = pos_in * IN
+            _load(wl, (half - d) / (half - bar) * 100.0, c_pf, l_uh_)
+            _load(wr, (d - bar) / (half - bar) * 100.0, c_pf, l_uh_)
+        return wc
 
     for name in ("R", "RD", "FD", "D1", "D2", "D3"):
-        w = add_element(name)
+        w = add_element(name, split_at_in=bar_in if (tmatch and name == "FD")
+                        else None)
         if name == "FD":
-            m.sources = [ezfile.Source(w, 50.0, 1.0, 0.0, "V")]
             fd = w
         elif name == "RD":
             rd = w
-    # crossed phasing lines: two 3/8" tubes, ~4.75" apart, 57" long
-    m.tlines = [ezfile.TransLine(rd, 50.0, fd, 50.0, 390.0, 57 * IN, None,
-                                 1.0, True)]
+
+    if not tmatch:
+        m.sources = [ezfile.Source(fd, 50.0, 1.0, 0.0, "V")]
+    else:
+        # Physical T-match on the unbroken front driven element: the two
+        # 1/2" x 23-1/2" T-feed rods as one wire offset toward the front of
+        # the boom, shorting straps at the factory bar positions, and the
+        # 4:1 balun as an ideal 200->50 ohm transformer fed from a distant
+        # 1-seg source wire (negligible radiator, EZNEC virtual-wire style).
+        xfd = BOOM_POS["FD"] * IN
+        bar = bar_in * IN
+        off = rod_gap_in * IN
+        # rod segment count mirrors the element centre section so the
+        # parallel wires stay segment-aligned
+        seg_el = 2 * HALF["FD"] * IN * tip_scale / 31
+        rod_segs = max(3, round(2 * bar / seg_el)) | 1
+        m.wires.append(ezfile.Wire((xfd - off, -bar, H), (xfd - off, bar, H),
+                                   0.0127, rod_segs))
+        rods = len(m.wires)
+        for s in (-bar, bar):            # shorting straps rod -> element ends
+            m.wires.append(ezfile.Wire((xfd - off, s, H), (xfd, s, H),
+                                       0.0127, 1))
+        # validated virtual-node geometry (see wiresmith/virtualseg.py):
+        # 5 mm 1-seg wire 10 km out — clean node, negligible radiation
+        m.wires.append(ezfile.Wire((10000.0, 0.0, 0.0),
+                                   (10000.0, 0.0, 0.005), 0.0005, 1))
+        feed = len(m.wires)
+        m.sources = [ezfile.Source(feed, 50.0, 1.0, 0.0, "V")]
+        m.transformers = [ezfile.Transformer(feed, 50.0, rods, 50.0,
+                                             50.0, 200.0)]
+
+    # crossed phasing lines: two 3/8" tubes between the driven elements
+    m.tlines = [ezfile.TransLine(rd, 50.0, fd, 50.0, tl_z0, tl_len_in * IN,
+                                 None, 1.0, True)]
     m.ltype = "RLC"
     return m
 
@@ -89,8 +143,16 @@ def show(res):
 
 
 if __name__ == "__main__":
-    args = [float(a) for a in sys.argv[1:]] or [1.45, 1.45, 91.0, 122.0, 1.0]
-    m = build(*args)
+    # final tuned configuration (three workflow sweeps, 96 engine evals):
+    # traps 1.45/1.45 uH at 91"/112", tips x0.985; T-match bars at 26",
+    # rods 4.5" off the element, phasing line 435 ohm x 57"
+    args = [float(a) for a in sys.argv[1:]] or [1.45, 1.45, 91.0, 112.0, 0.985]
+    m = build(args[0], args[1], args[2], args[3],
+              args[4] if len(args) > 4 else 0.985, True,
+              args[5] if len(args) > 5 else 26.0,
+              args[6] if len(args) > 6 else 4.5,
+              args[7] if len(args) > 7 else 435.0,
+              args[8] if len(args) > 8 else 57.0)
     warns = engine.geometry_warnings(m)
     for w in warns:
         print("warn:", w)
