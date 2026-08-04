@@ -12,6 +12,7 @@ dependencies = ["numpy", "scipy", "pyqtgraph", "PySide6"]
 
 [project.scripts]
 wiresmith = "wiresmith.app:main"
+wiresmith-design = "wiresmith.design.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["wiresmith*"]
