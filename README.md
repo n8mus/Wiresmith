@@ -29,9 +29,13 @@ bash scripts/setup-wine-eznec.sh      # installs real EZNEC under Wine for golde
 
 ## Running the app
 ```
-.venv/bin/ezenec [model.ez]           # Control Center GUI
+bash scripts/install-launcher.sh       # add to the desktop menu (once)
+.venv/bin/ezenec [model.ez]            # or run directly
 # or: .venv/bin/python -m ezenec.app
 ```
+The launcher installs a menu entry (Science / Electronics, search "ezenec"),
+an icon, and a `.ez` file association so double-clicking a model opens it.
+Remove with `scripts/install-launcher.sh --uninstall`.
 Open an `.ez` model, edit wires/sources/frequency/ground, then Src Dat (feedpoint
 impedance + SWR), FF Plot (2D pattern with cursor), SWR (frequency sweep), or
 Currents. Save as `.ez` or export a NEC deck. As a library:

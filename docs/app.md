@@ -65,3 +65,15 @@ Loads/TL/transformer/L-network editors (the model layer supports them and they
 compute; only their table editors are pending), 3D pattern, near field,
 frequency-sweep pattern overlays, and stepped-diameter correction toggle. The
 engine/file layers already cover these — see PROJECT_OUTLINE.md phases 4–5.
+
+## Desktop integration
+`scripts/install-launcher.sh` installs, per-user (no root):
+- `~/.local/share/applications/ezenec.desktop` — menu entry under
+  Science/Engineering/Electronics/HamRadio; `Exec` is resolved at install time
+  to the repo's venv entry point, and takes an optional file argument (`%f`).
+- `~/.local/share/icons/hicolor/scalable/apps/ezenec.svg` — the app icon.
+- `~/.local/share/mime/packages/ezenec-mime.xml` — registers
+  `application/x-eznec-model` for `*.ez`/`*.EZ` and makes ezenec its default
+  handler, so double-clicking a model in the file manager opens it.
+Sources live in `packaging/`. Uninstall with `--uninstall`. The desktop entry
+passes `desktop-file-validate`.
