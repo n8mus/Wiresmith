@@ -41,6 +41,25 @@ summarises them, drives a calculation, and paints both plot widgets. Visual
 check: the 5-el Yagi (20m5elya.ez) renders a proper forward lobe with peak
 9.09 dBi and F/B 16.07 dB, matching the golden uncorrected numbers exactly.
 
+## Field-test fixes (from real use)
+- **Current-source feedpoint impedance.** EZNEC current sources are driven via a
+  gyrator NT on a distant host wire, so NEC reports the *host port* impedance —
+  a backyard-dipole model showed SWR ~4900. An ideal gyrator inverts, so
+  `engine.source_impedances()` returns 1/Z_host for current sources; verified
+  identical (0.0006 Ω) to the equivalent voltage-source model.
+- **Wire loss UI.** Wire Loss editor with material presets (copper, aluminium,
+  silver, brass, steel…) or user resistivity/permeability; the summary row names
+  the material. The engine already emitted NEC `LD 5` cards from `wire_rho`.
+- **Antenna view axes.** View Antenna now labels the projected axes (X/Y/Z with
+  the model's display units), draws a dimensioned grid, marks the origin, shows
+  a ground line for over-ground models, numbers the wires, and offers X–Y / X–Z /
+  Y–Z plane selection.
+- **Pattern cuts.** Over real ground an azimuth cut at 0° elevation has no sky
+  wave (it returned −999.99 dBi). `calculate()` now takes `cut="azimuth"`
+  (defaulting to the model's plot angle, or 20° over ground) or
+  `cut="elevation"`; FF Plot asks which, and an elevation slice defaults to the
+  azimuth of maximum radiation.
+
 ## Not yet in the GUI
 Loads/TL/transformer/L-network editors (the model layer supports them and they
 compute; only their table editors are pending), 3D pattern, near field,

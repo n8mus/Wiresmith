@@ -46,3 +46,45 @@ def test_new_model_default(qapp):
     from ezenec.app import ControlCenter
     w = ControlCenter()
     assert len(w.model.wires) == 1 and len(w.model.sources) == 1
+
+
+@needs_ezcalc
+def test_current_source_impedance_is_feedpoint(qapp):
+    """Regression: a current-source model must report the ANTENNA feedpoint Z,
+    not the gyrator host-wire port (which gave SWR ~4900)."""
+    from ezenec import engine, ezfile
+    m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
+    assert m.sources[0].stype == "I"
+    r_i = engine.calculate(m)
+    m2 = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
+    m2.sources[0].stype = "V"          # same one-port, source-type invariant Z
+    r_v = engine.calculate(m2)
+    assert abs(r_i.impedance - r_v.impedance) < 0.01
+    assert r_i.swr50 < 3.0
+
+
+@needs_ezcalc
+def test_wire_loss_changes_impedance(qapp):
+    """Copper wire loss must add feedpoint resistance vs a lossless model."""
+    from ezenec import engine, ezfile
+    from ezenec.app import WireLossEditor
+    m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
+    z0 = engine.calculate(m).impedance
+    m.wire_rho, m.wire_mu = 1.72e-8, 1.0
+    assert WireLossEditor.describe(m) == "Copper"
+    z1 = engine.calculate(m).impedance
+    assert z1.real > z0.real
+
+
+@needs_ezcalc
+def test_pattern_cuts_over_ground(qapp):
+    """Over real ground an azimuth cut must not sit at 0 deg elevation (no sky
+    wave there); and an elevation cut must return a full vertical plane."""
+    from ezenec import engine, ezfile
+    m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
+    az = engine.calculate(m, cut="azimuth")
+    assert az.far_field.at_angle > 0
+    assert az.far_field.peak_dbi > -100
+    el = engine.calculate(m, cut="elevation", at_angle=0.0)
+    assert el.far_field.peak_dbi > 0
+    assert len(el.far_field.plot_angle) > 100

@@ -27,12 +27,20 @@ def engine_path() -> pathlib.Path:
 
 @dataclass
 class FarField:
-    """A far-field cut: angles in degrees, gains in dBi."""
+    """A far-field cut: angles in degrees, gains in dBi.
+
+    `plot_angle` is what a polar display should use: azimuth for an azimuth
+    cut; for an elevation cut it is the zenith angle on the near side and
+    360-theta on the far side, so 0 = straight up and 90 = horizon.
+    """
     theta: list[float]
     phi: list[float]
     total_db: list[float]
     horiz_db: list[float]
     vert_db: list[float]
+    plot_angle: list[float] = field(default_factory=list)
+    cut: str = "azimuth"
+    at_angle: float = 0.0
 
     @property
     def peak_dbi(self) -> float:
@@ -47,6 +55,7 @@ class FarField:
 @dataclass
 class Result:
     impedance: complex | None = None       # ohms, first source
+    impedances: list[complex] = field(default_factory=list)  # per source
     swr50: float | None = None
     far_field: FarField | None = None
     currents: list[tuple[int, int, complex]] = field(default_factory=list)  # seg,tag,I (RMS)
@@ -59,6 +68,31 @@ def swr(z: complex, z0: float = 50.0) -> float:
         return float("inf")
     rho = abs((z - z0) / (z + z0))
     return (1 + rho) / (1 - rho) if rho < 1 else float("inf")
+
+
+def source_impedances(model: Model, text: str) -> list[complex]:
+    """Feedpoint impedance of each model source, in model order.
+
+    necdeck emits one EX card per source, in order, so NEC's ANTENNA INPUT
+    PARAMETERS rows map 1:1 onto model.sources. Voltage sources report the
+    feedpoint directly. Current sources are driven through EZNEC's gyrator
+    (NT with Y12 = j1) on a distant host wire, so NEC reports the *host port*
+    impedance; an ideal gyrator inverts, giving Z_feedpoint = 1 / Z_host
+    (verified exactly against the equivalent voltage-source model).
+    """
+    blocks = necout.parse_source_data(text)
+    if not blocks:
+        raise ValueError("no ANTENNA INPUT PARAMETERS block found in output")
+    rows = blocks[0]
+    out: list[complex] = []
+    for i, s in enumerate(model.sources):
+        if i >= len(rows):
+            break
+        z = rows[i].impedance
+        if s.stype == "I":
+            z = 1.0 / z if z != 0 else complex(float("inf"), 0.0)
+        out.append(z)
+    return out
 
 
 def _run_deck(deck: str, timeout: int = 300) -> str:
@@ -74,33 +108,71 @@ def _run_deck(deck: str, timeout: int = 300) -> str:
         return text
 
 
-def _rp_card(model: Model) -> str:
-    """Choose a pattern cut: azimuth over ground/free space, at the model's plot angle."""
+DEFAULT_ELEV_DEG = 20.0   # used when a ground model stores no plot elevation
+
+
+def azimuth_elevation(model: Model) -> float:
+    """Elevation angle to use for an azimuth cut. Over real ground an azimuth
+    cut at 0 deg elevation has no sky wave at all (EZNEC warns about this), so
+    fall back to the model's stored plot angle or a sensible low HF angle."""
     if model.ground == "F":
-        # elevation cut in the principal plane for free-space single elements,
-        # azimuth otherwise; default to a full azimuth cut at theta=90
-        return "RP 0 1 361 1000 90 0 0 1"
-    # over ground: azimuth cut at the elevation (take-off) angle
-    theta = max(1.0, 90.0 - model.pangle)
+        return model.pangle if model.pangle else 0.0
+    return model.pangle if model.pangle and model.pangle > 0 else DEFAULT_ELEV_DEG
+
+
+def _rp_azimuth(elev_deg: float) -> str:
+    theta = max(0.001, 90.0 - elev_deg)
     return f"RP 0 1 361 1000 {theta:.3f} 0 0 1"
 
 
-def calculate(model: Model, want_currents: bool = True) -> Result:
-    """Run a single-frequency far-field + impedance (+ currents) calculation."""
-    deck = necdeck.generate(model, rp_card=_rp_card(model))
+def _rp_elevation(phi_deg: float) -> str:
+    """Two half-planes (phi and phi+180), theta 0..90, to make a full cut."""
+    return f"RP 0 91 2 1000 0 {phi_deg:.3f} 1 180"
+
+
+def calculate(model: Model, want_currents: bool = True,
+              cut: str = "azimuth", at_angle: float | None = None) -> Result:
+    """Single-frequency impedance + far-field (+ currents).
+
+    cut="azimuth"   : full azimuth circle at elevation `at_angle` (default:
+                      the model's plot angle, or 20 deg over real ground).
+    cut="elevation" : full vertical plane through azimuth `at_angle`.
+    """
+    if cut == "elevation":
+        ang = 0.0 if at_angle is None else at_angle
+        rp = _rp_elevation(ang)
+    else:
+        ang = azimuth_elevation(model) if at_angle is None else at_angle
+        rp = _rp_azimuth(ang)
+    deck = necdeck.generate(model, rp_card=rp)
     text = _run_deck(deck)
     res = Result(deck=deck, raw_output=text)
     try:
-        res.impedance = necout.input_impedance(text)
-        res.swr50 = swr(res.impedance)
+        zs = source_impedances(model, text)
+        if zs:
+            res.impedances = zs
+            res.impedance = zs[0]
+            res.swr50 = swr(res.impedance)
     except ValueError:
         pass
     cuts = necout.parse_far_field(text)
     if cuts:
         c = cuts[0]
-        res.far_field = FarField(
+        ff = FarField(
             [p.theta for p in c], [p.phi for p in c],
-            [p.total_db for p in c], [p.horiz_db for p in c], [p.vert_db for p in c])
+            [p.total_db for p in c], [p.horiz_db for p in c], [p.vert_db for p in c],
+            cut=cut, at_angle=ang)
+        if cut == "elevation":
+            base = ff.phi[0] if ff.phi else 0.0
+            ff.plot_angle = [t if abs(((p - base) % 360)) < 90 else (360.0 - t) % 360.0
+                             for t, p in zip(ff.theta, ff.phi)]
+            order = sorted(range(len(ff.plot_angle)), key=lambda i: ff.plot_angle[i])
+            for name in ("theta", "phi", "total_db", "horiz_db", "vert_db", "plot_angle"):
+                seq = getattr(ff, name)
+                setattr(ff, name, [seq[i] for i in order])
+        else:
+            ff.plot_angle = list(ff.phi)
+        res.far_field = ff
     if want_currents:
         res.currents = [(sc.seg, sc.tag, complex(peak_to_rms(sc.current.real),
                                                  peak_to_rms(sc.current.imag)))
@@ -109,11 +181,19 @@ def calculate(model: Model, want_currents: bool = True) -> Result:
 
 
 def impedance_at(model: Model, freq_mhz: float) -> complex:
-    """Feedpoint impedance at an arbitrary frequency (geometry unchanged)."""
-    deck = necdeck.generate(model, rp_card="XQ")
-    deck = deck.replace(f"FR 0 1 0 0 {model.freq_mhz:.6f} 0",
-                        f"FR 0 1 0 0 {freq_mhz:.6f} 0")
-    return necout.input_impedance(_run_deck(deck))
+    """Feedpoint impedance of source 1 at an arbitrary frequency.
+
+    Frequency-dependent insertion objects (loads, lines, networks) are
+    re-evaluated at freq_mhz by regenerating the deck at that frequency.
+    """
+    import copy
+    m = copy.deepcopy(model)
+    m.freq_mhz = freq_mhz
+    deck = necdeck.generate(m, rp_card="XQ")
+    zs = source_impedances(m, _run_deck(deck))
+    if not zs:
+        raise ValueError("no source impedance returned")
+    return zs[0]
 
 
 def swr_sweep(model: Model, f_start: float, f_stop: float, steps: int,
