@@ -333,3 +333,15 @@ def test_network_editor_no_edit_apply_is_bit_exact(qapp):
     assert m.tlines == orig.tlines
     assert m.transformers == orig.transformers
     assert m.lnets == orig.lnets
+
+
+def test_antenna_height_dialog(qapp, monkeypatch):
+    """Edit > Antenna Height shifts all wires and marks the model dirty."""
+    from PySide6 import QtWidgets
+    from wiresmith.app import ControlCenter
+    w = ControlCenter()
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getDouble",
+                        staticmethod(lambda *a, **k: (12.0, True)))
+    w.edit_height()
+    assert w.model.antenna_min_z() == pytest.approx(12.0)
+    assert w._dirty

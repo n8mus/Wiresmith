@@ -192,3 +192,20 @@ def test_native_40byte_sweep_block_tolerated():
     must skip it by header length, not choke."""
     m = ezfile.read(str(EXAMPLES / "4Square L Network Feed ARRL Example.ez"))
     assert m.freq_mhz == pytest.approx(7.15)  # parses past the native sweep block
+
+
+def test_antenna_height_helpers():
+    """raise_to shifts the physical antenna; distant virtual wires untouched."""
+    from wiresmith.ezfile import Model, Wire
+    m = Model(wires=[
+        Wire((0, -5, 0), (0, 5, 0), 0.002, 21),        # element at Z=0
+        Wire((2, -5, 1), (2, 5, 1), 0.002, 21),        # element at Z=1
+        Wire((10000, 0, 0), (10000, 0, 0.005), 0.0005, 1),   # virtual node
+    ])
+    assert m.antenna_min_z() == 0.0
+    delta = m.raise_to(12.0)
+    assert delta == 12.0
+    assert m.wires[0].end1[2] == 12.0 and m.wires[1].end1[2] == 13.0
+    assert m.wires[2].end1[2] == 0.0                   # virtual wire untouched
+    assert m.antenna_min_z() == 12.0
+    assert m.raise_to(12.0) == 0.0                     # already there: no-op

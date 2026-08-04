@@ -108,14 +108,36 @@ def resonate_antenna(kind: str, freq_mhz: float, height_m: float = 10.0,
             f"{z.real:.1f} {'+' if z.imag >= 0 else '−'} j{abs(z.imag):.1f} Ω")
 
 
+def _situate(m, height_m: float | None, ground: str | None) -> None:
+    """Apply optional what-if height / ground overrides to a loaded model."""
+    if ground is not None:
+        if ground not in GROUNDS:
+            raise ValueError(f"unknown ground {ground!r}; one of {sorted(GROUNDS)}")
+        g = GROUNDS[ground]
+        if g is None:
+            m.ground = "F"
+        elif g == "P":
+            m.ground = "P"
+        else:
+            m.ground, m.ganal = "R", "H"
+            m.media = [ezfile.Medium(*g)]
+    if height_m is not None:
+        m.raise_to(height_m)
+
+
 @server.tool()
-def evaluate_ez(path: str, freq_mhz: float | None = None) -> str:
+def evaluate_ez(path: str, freq_mhz: float | None = None,
+                height_m: float | None = None,
+                ground: str | None = None) -> str:
     """Analyze an existing .ez model file: feedpoint impedance and SWR per
     source at freq_mhz (default: the model's frequency), plus peak gain and
-    takeoff elevation from a full 3-D pattern."""
+    takeoff elevation from a full 3-D pattern. What-if overrides (not saved):
+    height_m raises the antenna's lowest point to that height; ground applies
+    a preset from list_options (e.g. "average") to a free-space model."""
     m = ezfile.read(path)
     if freq_mhz:
         m.freq_mhz = freq_mhz
+    _situate(m, height_m, ground)
     f = m.freq_mhz
     warns = engine.geometry_warnings(m)
     res = engine.calculate(m, want_currents=False)
@@ -137,10 +159,13 @@ def evaluate_ez(path: str, freq_mhz: float | None = None) -> str:
 @server.tool()
 def sweep_ez(path: str, start_mhz: float | None = None,
              stop_mhz: float | None = None, steps: int = 21,
-             z0: float | None = None) -> str:
+             z0: float | None = None, height_m: float | None = None,
+             ground: str | None = None) -> str:
     """SWR sweep of a .ez model. Defaults to the sweep range and reference Z0
-    stored in the file (or ±2% of the model frequency if none is stored)."""
+    stored in the file (or ±2% of the model frequency if none is stored).
+    height_m / ground are what-if overrides as in evaluate_ez (not saved)."""
     m = ezfile.read(path)
+    _situate(m, height_m, ground)
     lo = start_mhz or m.swr_start or m.freq_mhz * 0.98
     hi = stop_mhz or m.swr_stop or m.freq_mhz * 1.02
     ref = z0 or m.swr_z0

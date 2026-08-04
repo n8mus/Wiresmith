@@ -64,7 +64,13 @@ edit it) plus action buttons.
   L networks (series branch port1→port2, shunt across port 2; RLC-type
   networks in a file are preserved untouched).
 - **Edit menu** — frequency and ground type (free space / perfect / real
-  high-accuracy / real MININEC).
+  high-accuracy / real MININEC). **Antenna Height…** shifts the whole
+  antenna vertically (sets the height of its lowest point, in display
+  units) — distant virtual-segment wires are left untouched
+  (`Model.raise_to`). Switching a free-space model to a ground type
+  automatically offers this dialog when the antenna sits at Z ≤ 0. The MCP
+  tools accept the same as what-if overrides (`evaluate_ez`/`sweep_ez`
+  `height_m=`, `ground=`) without modifying the file.
 
 ## Validation
 `tests/test_app.py` runs the GUI headless (Qt offscreen): opens models,

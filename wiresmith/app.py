@@ -1141,6 +1141,7 @@ class ControlCenter(QtWidgets.QMainWindow):
         em.addAction("L Networks…", self.edit_lnets)
         em.addAction("Frequency…", self.edit_freq)
         em.addAction("Ground…", self.edit_ground)
+        em.addAction("Antenna Height…", self.edit_height)
         em.addAction("Wire Loss…", self.edit_wireloss)
         em.addAction("Units…", self.edit_units)
         em.addSeparator()
@@ -1377,12 +1378,36 @@ class ControlCenter(QtWidgets.QMainWindow):
         if not ok:
             return
         i = opts.index(item)
+        was_free = self.model.ground == "F"
         self.model.ground = ["F", "P", "R", "R"][i]
         if i >= 2:
             self.model.ganal = "H" if i == 2 else "M"
             if not self.model.media:
                 self.model.media = [ezfile.Medium(0.005, 13.0)]
         self._mark_dirty()
+        # free space -> over ground: an antenna at Z<=0 needs a height now
+        if i >= 1 and was_free and self.model.antenna_min_z() <= 0:
+            self.edit_height(
+                prompt="The antenna is at or below ground level.\n"
+                       "Height of its lowest point above ground:")
+
+    def edit_height(self, prompt: str | None = None):
+        """Shift the whole antenna vertically (EZNEC's 'change height')."""
+        m = self.model
+        u, f = m.units, m.freq_mhz
+        un = units.NAMES.get(u, "m")
+        cur = units.m_to_disp(m.antenna_min_z(), u, f)
+        if cur <= 0 and prompt:
+            cur = units.m_to_disp(10.0, u, f)      # sensible starting offer
+        v, ok = QtWidgets.QInputDialog.getDouble(
+            self, "Antenna Height",
+            prompt or f"Height of the antenna's lowest point ({un}):",
+            cur, -1e6, 1e6, 3)
+        if not ok:
+            return
+        m.raise_to(units.disp_to_m(v, u, f))
+        self._mark_dirty()
+        self.status.showMessage(f"Antenna lowest point now at {v:g} {un}", 4000)
 
     # ---- compute ----
     def _precheck(self) -> bool:

@@ -29,7 +29,7 @@ def test_save_design_before_any_design_errors():
 
 
 def _write_test_dipole(path: pathlib.Path) -> str:
-    g = Goal(freq_mhz=14.175, height_m=9.0)
+    g = Goal(freq_mhz=14.175, height_m=9.0, ground="free")
     m = build("dipole", g, TEMPLATES["dipole"].start(g))
     ezfile.write(m, str(path))
     return str(path)
@@ -70,3 +70,14 @@ def test_stdio_round_trip(tmp_path):
                 assert "resonant at 14.175 MHz" in text and "Ω" in text
 
     anyio.run(go)
+
+
+@needs_ezcalc
+def test_evaluate_ez_height_and_ground_overrides(tmp_path):
+    """What-if height/ground overrides change the physics without saving."""
+    p = _write_test_dipole(tmp_path / "d.ez")     # free space, Z=9
+    free = wmcp.evaluate_ez(p)
+    over = wmcp.evaluate_ez(p, height_m=15.0, ground="average")
+    assert "ground 'F'" in free and "ground 'R'" in over
+    assert free != over
+    assert ezfile.read(p).ground == "F"           # file untouched
