@@ -74,6 +74,15 @@ check: the 5-el Yagi (20m5elya.ez) renders a proper forward lobe with peak
   `cut="elevation"`; FF Plot asks which, and an elevation slice defaults to the
   azimuth of maximum radiation.
 
+## Model checks & error reporting
+Before any calculation the app runs `engine.geometry_warnings()`: over real (or
+perfect) ground it flags a horizontal wire lying in the ground plane (Z = 0) or
+wires buried below it, with a plain-language hint to raise the antenna — the
+usual mistake when switching a free-space model to real ground. A grounded
+vertical (base at Z = 0, extending upward) is *not* flagged. If NEC still
+rejects a model, its actual diagnostic (e.g. "SEGMENT 1 LIES IN GROUND PLANE")
+is shown via `engine.EngineError`, instead of a silent failure.
+
 ## Not yet in the GUI
 Loads/TL/transformer/L-network editors (the model layer supports them and they
 compute; only their table editors are pending), near field,

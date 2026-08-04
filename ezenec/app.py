@@ -902,6 +902,8 @@ class ControlCenter(QtWidgets.QMainWindow):
         self.path = None
         self._plots = []
         self._swr_win = None
+        self._cut = "azimuth"
+        self._cut_angle = None
         self._sweep_run = 0
         self.sweep_start = self.sweep_stop = None
         self.sweep_steps, self.sweep_z0 = 21, 50.0
@@ -1084,10 +1086,25 @@ class ControlCenter(QtWidgets.QMainWindow):
         self._refresh()
 
     # ---- compute ----
+    def _precheck(self) -> bool:
+        """Warn about modelling problems; return False to abort the calc."""
+        warns = engine.geometry_warnings(self.model)
+        if not warns:
+            return True
+        r = QtWidgets.QMessageBox.warning(
+            self, "Check the model", "\n\n".join(warns) + "\n\nTry anyway?",
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+        return r == QtWidgets.QMessageBox.Yes
+
     def _calc(self):
+        if not self._precheck():
+            return None
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
-            return engine.calculate(self.model)
+            return engine.calculate(self.model, cut=self._cut, at_angle=self._cut_angle)
+        except engine.EngineError as e:
+            QtWidgets.QMessageBox.critical(self, "Model rejected by the engine",
+                                           f"NEC could not run this model:\n\n{e}"); return None
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Calculation failed", str(e)); return None
         finally:
@@ -1184,12 +1201,18 @@ class ControlCenter(QtWidgets.QMainWindow):
     def run_sweep(self):
         """Sweep the current model with the stored settings.
         Returns (xs, ys, label) or None."""
+        if not self._precheck():
+            return None
         if self.sweep_start is None:
             self.sweep_start, self.sweep_stop, self.sweep_steps, self.sweep_z0 = self._default_sweep()
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
             sweep = engine.swr_sweep(self.model, self.sweep_start, self.sweep_stop,
                                      self.sweep_steps, self.sweep_z0)
+        except engine.EngineError as e:
+            QtWidgets.QMessageBox.critical(self, "Model rejected by the engine",
+                                           f"NEC could not run this model:\n\n{e}")
+            return None
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Sweep failed", str(e))
             return None
@@ -1201,10 +1224,17 @@ class ControlCenter(QtWidgets.QMainWindow):
         return xs, ys, f"run {self._sweep_run}"
 
     def ff_plot3d(self):
+        if not self._precheck():
+            return
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
             p3 = engine.pattern_3d(self.model)
+        except engine.EngineError as e:
+            QtWidgets.QApplication.restoreOverrideCursor()
+            QtWidgets.QMessageBox.critical(self, "Model rejected by the engine",
+                                           f"NEC could not run this model:\n\n{e}"); return
         except Exception as e:
+            QtWidgets.QApplication.restoreOverrideCursor()
             QtWidgets.QMessageBox.critical(self, "3D pattern failed", str(e)); return
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()

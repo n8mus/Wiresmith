@@ -95,6 +95,19 @@ def source_impedances(model: Model, text: str) -> list[complex]:
     return out
 
 
+class EngineError(RuntimeError):
+    """The engine ran but rejected the model; `message` is the NEC diagnostic."""
+
+
+def _nec_error(text: str, stderr: str) -> str:
+    for line in text.splitlines():
+        u = line.upper()
+        if any(k in u for k in ("DATA ERROR", "DATA FAULT", "RUN ABORTED",
+                                "ERROR --", "CANNOT", "IMPOSSIBLE")):
+            return line.strip()
+    return (stderr.strip() or "no output")[:300]
+
+
 def _run_deck(deck: str, timeout: int = 300) -> str:
     with tempfile.TemporaryDirectory() as d:
         p = pathlib.Path(d)
@@ -103,8 +116,8 @@ def _run_deck(deck: str, timeout: int = 300) -> str:
                            cwd=d, capture_output=True, text=True, timeout=timeout)
         out = (p / "m.out")
         text = out.read_text() if out.exists() else ""
-        if not text or "ANTENNA INPUT PARAMETERS" not in text and "CURRENTS" not in text:
-            raise RuntimeError(f"engine produced no results:\n{r.stderr[:400] or r.stdout[:400]}")
+        if not text or ("ANTENNA INPUT PARAMETERS" not in text and "CURRENTS" not in text):
+            raise EngineError(_nec_error(text, r.stderr))
         return text
 
 
@@ -128,6 +141,23 @@ def _rp_azimuth(elev_deg: float) -> str:
 def _rp_elevation(phi_deg: float) -> str:
     """Two half-planes (phi and phi+180), theta 0..90, to make a full cut."""
     return f"RP 0 91 2 1000 0 {phi_deg:.3f} 1 180"
+
+
+def geometry_warnings(model: Model) -> list[str]:
+    """Human-readable modelling problems to flag before a heavy calculation."""
+    warns: list[str] = []
+    if model.ground in ("R", "P"):
+        zmin = min((min(w.end1[2], w.end2[2]) for w in model.wires), default=0.0)
+        on_ground = [i + 1 for i, w in enumerate(model.wires)
+                     if min(w.end1[2], w.end2[2]) < 1e-6 and max(w.end1[2], w.end2[2]) < 1e-6]
+        if zmin < -1e-9:
+            warns.append(f"Some wires are below ground (Z < 0). NEC-2 can't model "
+                         f"buried wires; raise the antenna above ground (Z > 0).")
+        elif on_ground and model.ground == "R":
+            warns.append(f"Wire {on_ground[0]} lies flat in the ground plane (Z = 0). "
+                         f"A horizontal wire can't sit exactly on the ground — raise it "
+                         f"above ground (Z > 0) for real-ground analysis.")
+    return warns
 
 
 def calculate(model: Model, want_currents: bool = True,

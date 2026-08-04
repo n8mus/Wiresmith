@@ -147,3 +147,41 @@ def test_3d_pattern_with_peak_elevation(qapp):
     els, gains = p3.elevation_cut_at_peak()
     assert max(gains) == pytest.approx(p3.peak_dbi, abs=1e-6)
     Plot3D(p3).grab()                            # renders without a display
+
+
+@needs_ezcalc
+def test_wire_in_ground_plane_reports_clearly(qapp):
+    """A horizontal wire at Z=0 over real ground is invalid (NEC rejects it);
+    the app must warn beforehand and surface the NEC error, not fail silently."""
+    from ezenec import engine, ezfile
+    m = ezfile.read(str(EXAMPLES / "Dipole1.ez"))
+    m.ground, m.ganal, m.media = "R", "H", [ezfile.Medium(0.005, 13.0)]
+    warns = engine.geometry_warnings(m)
+    assert warns and "ground plane" in warns[0].lower()
+    with pytest.raises(engine.EngineError) as ei:
+        engine.pattern_3d(m)
+    assert "GROUND PLANE" in str(ei.value).upper()
+
+
+@needs_ezcalc
+def test_elevated_antenna_over_ground_3d_ok(qapp):
+    """A properly elevated antenna over real ground gives a 3D pattern with the
+    beam aloft, and raises no geometry warning."""
+    from ezenec import engine, ezfile
+    m = ezfile.Model(title="up", freq_mhz=14.0, ground="R", ganal="H",
+                     media=[ezfile.Medium(0.005, 13.0)])
+    m.wires = [ezfile.Wire((-5, 0, 10), (5, 0, 10), 0.002, 21)]
+    m.sources = [ezfile.Source(1, 50, 1, 0, "V")]
+    assert engine.geometry_warnings(m) == []
+    p = engine.pattern_3d(m)
+    assert p.peak_dbi > 0 and p.peak_elevation > 0
+
+
+@needs_ezcalc
+def test_grounded_vertical_not_flagged(qapp):
+    """A base-grounded vertical (base at Z=0, tip up) is valid and must not be
+    warned about."""
+    from ezenec import engine, ezfile
+    m = ezfile.read(str(EXAMPLES / "Vert1.ez"))
+    assert engine.geometry_warnings(m) == []
+    engine.pattern_3d(m)  # runs without error
