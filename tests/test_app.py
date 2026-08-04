@@ -130,3 +130,20 @@ def test_sweep_bandwidth_helper(qapp):
     lo, hi = SwrPlot._bandwidth(xs, ys, 2.0)
     assert 14.0 < lo < 14.1 and 14.1 < hi < 14.2 and hi > lo
     assert SwrPlot._bandwidth(xs, [5.0] * 21, 2.0) is None
+
+
+@needs_ezcalc
+def test_3d_pattern_with_peak_elevation(qapp):
+    """The 3D pattern must report peak gain with its elevation angle, and the
+    Plot3D widget must paint."""
+    from ezenec import engine, ezfile
+    from ezenec.app import Plot3D
+    m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
+    p3 = engine.pattern_3d(m)
+    assert len(p3.thetas) >= 10 and len(p3.phis) >= 36
+    assert p3.peak_dbi > 0
+    assert 0 < p3.peak_elevation <= 90          # over ground: beam is aloft
+    # peak agrees with the dedicated elevation cut through the same azimuth
+    els, gains = p3.elevation_cut_at_peak()
+    assert max(gains) == pytest.approx(p3.peak_dbi, abs=1e-6)
+    Plot3D(p3).grab()                            # renders without a display

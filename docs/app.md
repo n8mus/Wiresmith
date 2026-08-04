@@ -29,6 +29,12 @@ edit it) plus action buttons.
 - **Src Dat** — feedpoint impedance and SWR at the model frequency.
 - **FF Plot** — 2D polar pattern (QPainter) with dB rings, F/B, and a live
   mouse cursor readout.
+- **FF 3D** — rotatable 3D far-field surface (software-rendered, no OpenGL
+  needed): radius and colour follow gain over a 40 dB range, with a colour bar,
+  X/Y/Z axes, and a green marker on the peak direction. The readout gives
+  **peak gain and its elevation angle** (e.g. "Peak 7.09 dBi @ azimuth 0°,
+  elevation 35°"). Drag to rotate, scroll to zoom. Hemisphere over ground,
+  full sphere in free space.
 - **SWR** — SWR-vs-frequency sweep built for iterative tuning. The range,
   step count and reference Z0 are asked once, then **remembered** (persisted via
   QSettings, so they survive restarts). The window stays open with **Re-run
@@ -70,7 +76,7 @@ check: the 5-el Yagi (20m5elya.ez) renders a proper forward lobe with peak
 
 ## Not yet in the GUI
 Loads/TL/transformer/L-network editors (the model layer supports them and they
-compute; only their table editors are pending), 3D pattern, near field,
+compute; only their table editors are pending), near field,
 frequency-sweep pattern overlays, and stepped-diameter correction toggle. The
 engine/file layers already cover these — see PROJECT_OUTLINE.md phases 4–5.
 

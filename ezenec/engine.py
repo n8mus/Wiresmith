@@ -180,6 +180,50 @@ def calculate(model: Model, want_currents: bool = True,
     return res
 
 
+@dataclass
+class Pattern3D:
+    """Full 3D far-field: gain over a theta x phi grid (degrees, dBi)."""
+    thetas: list[float]                 # zenith angles
+    phis: list[float]                   # azimuths
+    gain: list[list[float]]             # [i_theta][i_phi] total dBi
+    peak_dbi: float = 0.0
+    peak_azimuth: float = 0.0
+    peak_elevation: float = 0.0         # 90 - theta of the maximum
+
+    def elevation_cut_at_peak(self) -> tuple[list[float], list[float]]:
+        """(elevations, gains) through the peak azimuth."""
+        j = min(range(len(self.phis)), key=lambda k: abs(self.phis[k] - self.peak_azimuth))
+        return ([90.0 - t for t in self.thetas], [row[j] for row in self.gain])
+
+
+def pattern_3d(model: Model, step_deg: float = 5.0) -> Pattern3D:
+    """Compute the full 3D pattern: hemisphere over ground, sphere in free space."""
+    th_max = 180.0 if model.ground == "F" else 90.0
+    nth = int(round(th_max / step_deg)) + 1
+    nph = int(round(360.0 / step_deg)) + 1
+    rp = f"RP 0 {nth} {nph} 1000 0 0 {step_deg:g} {step_deg:g}"
+    deck = necdeck.generate(model, rp_card=rp)
+    text = _run_deck(deck)
+    pts = necout.parse_far_field(text)
+    if not pts:
+        raise RuntimeError("engine returned no far-field data")
+    rows = pts[0]
+    thetas = sorted({round(p.theta, 4) for p in rows})
+    phis = sorted({round(p.phi, 4) for p in rows})
+    idx = {(round(p.theta, 4), round(p.phi, 4)): p.total_db for p in rows}
+    gain = [[idx.get((t, ph), -999.99) for ph in phis] for t in thetas]
+    p3 = Pattern3D(thetas, phis, gain)
+    best = (-1e9, 0, 0)
+    for i, t in enumerate(thetas):
+        for j, ph in enumerate(phis):
+            if gain[i][j] > best[0]:
+                best = (gain[i][j], i, j)
+    p3.peak_dbi = best[0]
+    p3.peak_azimuth = phis[best[2]]
+    p3.peak_elevation = 90.0 - thetas[best[1]]
+    return p3
+
+
 def impedance_at(model: Model, freq_mhz: float) -> complex:
     """Feedpoint impedance of source 1 at an arbitrary frequency.
 

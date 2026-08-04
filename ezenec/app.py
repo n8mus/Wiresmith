@@ -152,6 +152,160 @@ class LinePlot(QtWidgets.QWidget):
         p.drawText(x0, m - 10, self.ylabel)
 
 
+class Plot3D(QtWidgets.QWidget):
+    """Rotatable 3D far-field surface (software-rendered: depth-sorted quads).
+
+    Radius = gain over a 40 dB range below the peak; colour blue→red with gain.
+    Drag to rotate, scroll to zoom. The peak direction is marked and reported
+    with its elevation angle.
+    """
+
+    SPAN_DB = 40.0
+
+    def __init__(self, p3, title="3D Pattern"):
+        super().__init__()
+        self.p3 = p3
+        self.setWindowTitle(title)
+        self.resize(680, 640)
+        self.view_az = -35.0    # viewpoint azimuth, deg
+        self.view_el = 22.0     # viewpoint elevation, deg
+        self.zoom = 1.0
+        self._drag = None
+        self._quads_dirty = True
+        self._verts = None
+        self.setMouseTracking(False)
+        self._build_geometry()
+
+    # ---- geometry ----
+    def _r(self, db):
+        return max(0.0, (db - (self.p3.peak_dbi - self.SPAN_DB)) / self.SPAN_DB)
+
+    def _build_geometry(self):
+        import math as M
+        p3 = self.p3
+        self._verts = []
+        for i, th in enumerate(p3.thetas):
+            row = []
+            for j, ph in enumerate(p3.phis):
+                r = self._r(p3.gain[i][j])
+                t = M.radians(th); f = M.radians(ph)
+                row.append((r * M.sin(t) * M.cos(f),
+                            r * M.sin(t) * M.sin(f),
+                            r * M.cos(t)))
+            self._verts.append(row)
+
+    def _project(self, v, cx, cy, scale):
+        import math as M
+        az = M.radians(self.view_az); el = M.radians(self.view_el)
+        x, y, z = v
+        # rotate about z by -az
+        xr = x * M.cos(az) + y * M.sin(az)
+        yr = -x * M.sin(az) + y * M.cos(az)
+        # rotate about x by el
+        yd = yr * M.cos(el) - z * M.sin(el)      # depth
+        zr = yr * M.sin(el) + z * M.cos(el)
+        return QtCore.QPointF(cx + xr * scale, cy - zr * scale), yd
+
+    @staticmethod
+    def _colour(frac):
+        h = 240.0 * (1.0 - max(0.0, min(1.0, frac)))  # blue -> red
+        c = QtGui.QColor(); c.setHsvF(h / 360.0, 0.85, 0.92)
+        return c
+
+    # ---- painting ----
+    def paintEvent(self, _):
+        p3 = self.p3
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.fillRect(self.rect(), QtGui.QColor(18, 24, 38))
+        cx = self.width() / 2
+        cy = (self.height() - 60) / 2 + 14
+        scale = min(self.width(), self.height() - 70) * 0.42 * self.zoom
+
+        # project all vertices once
+        proj = [[self._project(v, cx, cy, scale) for v in row] for row in self._verts]
+
+        # collect quads with average depth + gain
+        quads = []
+        g = p3.gain
+        gmin = p3.peak_dbi - self.SPAN_DB
+        for i in range(len(p3.thetas) - 1):
+            for j in range(len(p3.phis) - 1):
+                pts = (proj[i][j], proj[i + 1][j], proj[i + 1][j + 1], proj[i][j + 1])
+                depth = sum(pt[1] for pt in pts) / 4.0
+                gavg = (g[i][j] + g[i + 1][j] + g[i + 1][j + 1] + g[i][j + 1]) / 4.0
+                quads.append((depth, [pt[0] for pt in pts], (gavg - gmin) / self.SPAN_DB))
+        quads.sort(key=lambda q: q[0])   # far first
+
+        pen = QtGui.QPen(QtGui.QColor(10, 14, 22), 0.6)
+        for _d, pts, frac in quads:
+            poly = QtGui.QPolygonF(pts)
+            p.setBrush(self._colour(frac))
+            p.setPen(pen)
+            p.drawPolygon(poly)
+
+        # axes
+        p.setFont(QtGui.QFont("", 8))
+        for vec, name in (((1.35, 0, 0), "X 0°"), ((0, 1.35, 0), "Y 90°"), ((0, 0, 1.25), "Z")):
+            o, _ = self._project((0, 0, 0), cx, cy, scale)
+            e, _ = self._project(vec, cx, cy, scale)
+            p.setPen(QtGui.QPen(QtGui.QColor(140, 160, 185), 1, QtCore.Qt.DashLine))
+            p.drawLine(o, e)
+            p.setPen(QtGui.QColor(190, 205, 225))
+            p.drawText(e + QtCore.QPointF(3, -3), name)
+
+        # peak direction marker
+        import math as M
+        t = M.radians(90.0 - self.p3.peak_elevation)
+        f = M.radians(self.p3.peak_azimuth)
+        tip = (1.02 * M.sin(t) * M.cos(f), 1.02 * M.sin(t) * M.sin(f), 1.02 * M.cos(t))
+        o, _ = self._project((0, 0, 0), cx, cy, scale)
+        e, _ = self._project(tip, cx, cy, scale)
+        p.setPen(QtGui.QPen(QtGui.QColor(90, 255, 120), 1.6))
+        p.drawLine(o, e)
+        p.setBrush(QtGui.QColor(90, 255, 120))
+        p.drawEllipse(e, 3.5, 3.5)
+
+        # colour bar
+        bar_x, bar_y, bar_w, bar_h = 16, 40, 14, 180
+        for k in range(bar_h):
+            frac = 1.0 - k / bar_h
+            p.setPen(self._colour(frac))
+            p.drawLine(bar_x, bar_y + k, bar_x + bar_w, bar_y + k)
+        p.setPen(QtGui.QColor(200, 210, 225))
+        p.drawText(bar_x + bar_w + 4, bar_y + 8, f"{p3.peak_dbi:.1f} dBi")
+        p.drawText(bar_x + bar_w + 4, bar_y + bar_h, f"{p3.peak_dbi - self.SPAN_DB:.0f}")
+
+        # readout
+        p.setFont(QtGui.QFont("", 9))
+        p.setPen(QtGui.QColor(235, 240, 250))
+        p.drawText(12, self.height() - 34,
+                   f"Peak {p3.peak_dbi:.2f} dBi  @  azimuth {p3.peak_azimuth:g}°,  "
+                   f"elevation {p3.peak_elevation:g}°   (marked ●)")
+        p.setPen(QtGui.QColor(150, 165, 190))
+        p.drawText(12, self.height() - 14,
+                   "Drag to rotate · scroll to zoom")
+
+    # ---- interaction ----
+    def mousePressEvent(self, e):
+        self._drag = (e.position(), self.view_az, self.view_el)
+
+    def mouseMoveEvent(self, e):
+        if self._drag:
+            p0, az0, el0 = self._drag
+            d = e.position() - p0
+            self.view_az = az0 + d.x() * 0.5
+            self.view_el = max(-89, min(89, el0 + d.y() * 0.5))
+            self.update()
+
+    def mouseReleaseEvent(self, _):
+        self._drag = None
+
+    def wheelEvent(self, e):
+        self.zoom = max(0.4, min(3.0, self.zoom * (1.15 if e.angleDelta().y() > 0 else 1 / 1.15)))
+        self.update()
+
+
 class SweepDialog(QtWidgets.QDialog):
     """Sweep range / steps / reference Z0 — all in one dialog, remembered."""
 
@@ -785,7 +939,8 @@ class ControlCenter(QtWidgets.QMainWindow):
         side = QtWidgets.QVBoxLayout()
         for label, slot in [("Open", self.open_dialog), ("Save As", self.save_dialog),
                             (None, None), ("Src Dat", self.src_dat), ("FF Plot", self.ff_plot),
-                            ("SWR", self.swr_plot), ("Currents", self.currents),
+                            ("SWR", self.swr_plot), ("FF 3D", self.ff_plot3d),
+                            ("Currents", self.currents),
                             ("View Ant", self.view_antenna),
                             (None, None), ("Wires", self.edit_wires),
                             ("Sources", self.edit_sources), ("Loads", self.edit_loads),
@@ -1044,6 +1199,17 @@ class ControlCenter(QtWidgets.QMainWindow):
         xs = [f for f, _z, _s in sweep]
         ys = [min(s, 99.0) for _f, _z, s in sweep]
         return xs, ys, f"run {self._sweep_run}"
+
+    def ff_plot3d(self):
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            p3 = engine.pattern_3d(self.model)
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(self, "3D pattern failed", str(e)); return
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        w = Plot3D(p3, f"3D Pattern — {self.model.title}")
+        w.show(); self._plots.append(w)
 
     def swr_plot(self):
         """Open (or raise) the SWR window. First use asks for the range; after
