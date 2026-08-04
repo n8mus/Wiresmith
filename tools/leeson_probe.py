@@ -5,16 +5,16 @@ frequency, then backsolve in ezcalc for the uniform (h_eq, a_eq) that reproduces
 that Z. Compare EZNEC's recovered substitution to our leeson.py recipe.
 """
 import subprocess, sys, os, time, math
-sys.path.insert(0, '/home/jon/EZENEC')
+sys.path.insert(0, '/home/jon/Wiresmith')
 from wiresmith import ezfile, necout, lastz
 from wiresmith.leeson import Section, correct_symmetric_element, equivalent_half
 
 WINE = dict(os.environ, WINEPREFIX=os.path.expanduser('~/.wine-eznec'),
             DISPLAY=':99', WINEDEBUG='-all')
-EZMSG = '/home/jon/EZENEC/tools/ezmsg.exe'
+EZMSG = '/home/jon/Wiresmith/tools/ezmsg.exe'
 DOCS = os.path.expanduser('~/.wine-eznec/drive_c/EZNEC 7.0/Docs')
 R, P = '65664', '65662'
-EZCALC = '/home/jon/EZENEC/engine/build/ezcalc'
+EZCALC = '/home/jon/Wiresmith/engine/build/ezcalc'
 FREQ = 14.0
 
 
