@@ -39,7 +39,22 @@ H = 0.0                       # free space first; user sets height in the app
 def build(l10_uh: float, l15_uh: float, pos10_in: float, pos15_in: float,
           tip_scale: float = 1.0, tmatch: bool = True,
           bar_in: float = 23.0, rod_gap_in: float = 4.0,
-          tl_z0: float = 390.0, tl_len_in: float = 57.0) -> ezfile.Model:
+          tl_z0: float = 390.0, tl_len_in: float = 57.0,
+          feed: str = "balun", comp_c_pf: float = 0.0,
+          comp_fr_mhz: float = 0.0, dl15_drv_uh: float = 0.0,
+          dpos15_drv_in: float = 0.0) -> ezfile.Model:
+    """feed: 'balun' = T-match + 4:1 (the real antenna); 'rod' = source
+    directly on the T-rod centre, no transformer (reference 200 ohm);
+    'direct' = source at the element centre, no T-match at all.
+
+    comp_c_pf/comp_fr_mhz: series parallel-LC compensator at the T feed —
+    capacitive above comp_fr, standing in for the reactance the real
+    linear-loading cell presents to the T (my trap equivalent under-rotates
+    it on 20 m). dl15_drv/dpos15_drv: 15 m trap offsets applied to the two
+    driven elements only (their factory dimensions differ from the
+    parasitics for the same reason)."""
+    if feed == "direct":
+        tmatch = False
     m = ezfile.Model(title="KLM KT-34XA 32ft boom", freq_mhz=14.175,
                      ground="F", units="F")
     m.wires, m.sources, m.loads, m.tlines = [], [], [], []
@@ -55,6 +70,10 @@ def build(l10_uh: float, l15_uh: float, pos10_in: float, pos15_in: float,
         x = BOOM_POS[name] * IN
         half = HALF[name] * IN * (tip_scale if name != "D2" else 1.0)
         loading = ((pos10_in, C10.get(name), l10_uh), (pos15_in, C15, l15_uh))
+        if name in ("FD", "RD"):         # driven-cell-specific 15m tuning
+            loading = (loading[0],
+                       (loading[1][0] + dpos15_drv_in, loading[1][1],
+                        loading[1][2] + dl15_drv_uh))
         if split_at_in is None:
             m.wires.append(ezfile.Wire((x, -half, H), (x, half, H), 0.022, segs))
             w = len(m.wires)
@@ -109,14 +128,22 @@ def build(l10_uh: float, l15_uh: float, pos10_in: float, pos15_in: float,
         for s in (-bar, bar):            # shorting straps rod -> element ends
             m.wires.append(ezfile.Wire((xfd - off, s, H), (xfd, s, H),
                                        0.0127, 1))
-        # validated virtual-node geometry (see wiresmith/virtualseg.py):
-        # 5 mm 1-seg wire 10 km out — clean node, negligible radiation
-        m.wires.append(ezfile.Wire((10000.0, 0.0, 0.0),
-                                   (10000.0, 0.0, 0.005), 0.0005, 1))
-        feed = len(m.wires)
-        m.sources = [ezfile.Source(feed, 50.0, 1.0, 0.0, "V")]
-        m.transformers = [ezfile.Transformer(feed, 50.0, rods, 50.0,
-                                             50.0, 200.0)]
+        if comp_c_pf > 0 and comp_fr_mhz > 0:
+            comp_l = 1.0 / ((2 * math.pi * comp_fr_mhz * 1e6) ** 2
+                            * comp_c_pf * 1e-12)
+            m.loads.append(ezfile.Load(rods, 50.0, "RLC", r=0.0, l=comp_l,
+                                       c=comp_c_pf * 1e-12, rlc_config="P"))
+        if feed == "rod":                # no balun: source on the rod centre
+            m.sources = [ezfile.Source(rods, 50.0, 1.0, 0.0, "V")]
+        else:
+            # validated virtual-node geometry (see wiresmith/virtualseg.py):
+            # 5 mm 1-seg wire 10 km out — clean node, negligible radiation
+            m.wires.append(ezfile.Wire((10000.0, 0.0, 0.0),
+                                       (10000.0, 0.0, 0.005), 0.0005, 1))
+            fw = len(m.wires)
+            m.sources = [ezfile.Source(fw, 50.0, 1.0, 0.0, "V")]
+            m.transformers = [ezfile.Transformer(fw, 50.0, rods, 50.0,
+                                                 50.0, 200.0)]
 
     # crossed phasing lines: two 3/8" tubes between the driven elements
     m.tlines = [ezfile.TransLine(rd, 50.0, fd, 50.0, tl_z0, tl_len_in * IN,
@@ -146,13 +173,27 @@ if __name__ == "__main__":
     # final tuned configuration (three workflow sweeps, 96 engine evals):
     # traps 1.45/1.45 uH at 91"/112", tips x0.985; T-match bars at 26",
     # rods 4.5" off the element, phasing line 435 ohm x 57"
-    args = [float(a) for a in sys.argv[1:]] or [1.45, 1.45, 91.0, 112.0, 0.985]
+    # comp=200,11: series parallel-LC at the T feed (capacitive across all
+    # three bands, steepest on 20m) — cancels the T-match inductance the way
+    # the real linear-loading cell does; found by workflow sweep, took 20m
+    # from SWR 2.7 to 1.5-1.6 with 10m intact
+    raw = sys.argv[1:]
+    feed, comp_c, comp_fr, dl15, dpos15 = "balun", 200.0, 11.0, 0.0, 0.0
+    for a in list(raw):
+        if a in ("balun", "rod", "direct"):
+            feed = a; raw.remove(a)
+        elif a.startswith("comp="):      # comp=C_pF,fr_MHz
+            comp_c, comp_fr = (float(x) for x in a[5:].split(",")); raw.remove(a)
+        elif a.startswith("drv="):       # drv=dL15_uH,dpos15_in
+            dl15, dpos15 = (float(x) for x in a[4:].split(",")); raw.remove(a)
+    args = [float(a) for a in raw] or [1.45, 1.45, 91.0, 112.0, 0.985]
     m = build(args[0], args[1], args[2], args[3],
               args[4] if len(args) > 4 else 0.985, True,
               args[5] if len(args) > 5 else 26.0,
               args[6] if len(args) > 6 else 4.5,
               args[7] if len(args) > 7 else 435.0,
-              args[8] if len(args) > 8 else 57.0)
+              args[8] if len(args) > 8 else 57.0,
+              feed, comp_c, comp_fr, dl15, dpos15)
     warns = engine.geometry_warnings(m)
     for w in warns:
         print("warn:", w)
