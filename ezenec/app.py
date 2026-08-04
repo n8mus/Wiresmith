@@ -389,10 +389,12 @@ class SwrPlot(QtWidgets.QWidget):
             self.lbl.setText(""); return
         _lab, xs, ys = self.traces[-1]
         i = min(range(len(ys)), key=lambda k: ys[k])
+        j = max(range(len(ys)), key=lambda k: ys[k])
         bw = self._bandwidth(xs, ys, 2.0)
-        txt = f"min SWR {ys[i]:.2f} @ {xs[i]:.4f} MHz"
+        txt = (f"min SWR {ys[i]:.2f} @ {xs[i]:.4f} MHz     "
+               f"max SWR {ys[j]:.2f} @ {xs[j]:.4f} MHz")
         if bw:
-            txt += f"    2:1 bandwidth {(bw[1] - bw[0]) * 1000:.0f} kHz ({bw[0]:.4f}–{bw[1]:.4f})"
+            txt += f"     2:1 bandwidth {(bw[1] - bw[0]) * 1000:.0f} kHz ({bw[0]:.4f}–{bw[1]:.4f})"
         self.lbl.setText(txt)
 
     @staticmethod

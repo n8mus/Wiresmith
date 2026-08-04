@@ -116,7 +116,8 @@ def test_sweep_settings_persist_and_rerun(qapp, tmp_path, monkeypatch):
     assert len(sp.traces) == 2, "previous trace kept for comparison"
     assert sp.traces[-1][1] == xs1, "same frequency points across runs"
     assert sp.traces[-1][2] != ys1, "shortening the antenna must change SWR"
-    assert "min SWR" in sp.lbl.text()
+    lab = sp.lbl.text()
+    assert "min SWR" in lab and "max SWR" in lab   # both endpoints reported
 
     # a fresh window (app restart) picks the settings back up
     w2 = ControlCenter(str(EXAMPLES / "Bydipole1.ez"))
