@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-time system package install for the ezenec project. Needs sudo (will prompt).
+# One-time system package install for the wiresmith project. Needs sudo (will prompt).
 # Multilib is already enabled in /etc/pacman.conf on this machine (checked 2026-08-03).
 #   wine/winetricks + cabextract : run real EZNEC for golden-data validation (vb6run needs cabextract)
 #   innoextract                  : unpack Inno Setup installers properly

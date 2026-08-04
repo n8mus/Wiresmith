@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from ezenec import convention, necout
+from wiresmith import convention, necout
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 EZCALC = ROOT / "engine/build/ezcalc"

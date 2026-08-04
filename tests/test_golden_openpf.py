@@ -2,7 +2,7 @@
 
 Golden fixtures in tests/golden/openpf/ are OpenPF far-field files exported
 from EZNEC Pro/2+ v7 running under Wine (see tools/ezdrive.py, docs/golden-data.md).
-We decode them with ezenec.openpf and compare peak gain against a fresh ezcalc
+We decode them with wiresmith.openpf and compare peak gain against a fresh ezcalc
 run of the equivalent NEC deck. Peak total gain is orientation-independent, so
 it is the robust cross-engine metric.
 """
@@ -12,7 +12,7 @@ import subprocess
 
 import pytest
 
-from ezenec import necout, openpf
+from wiresmith import necout, openpf
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 EZCALC = ROOT / "engine/build/ezcalc"

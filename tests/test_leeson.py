@@ -6,8 +6,8 @@ import subprocess
 
 import pytest
 
-from ezenec import necout
-from ezenec.leeson import (
+from wiresmith import necout
+from wiresmith.leeson import (
     C_M_MHZ, NotApplicable, Section, cascade_reactance,
     check_group_geometry, correct_symmetric_element, equivalent_half,
 )

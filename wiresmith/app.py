@@ -1,10 +1,10 @@
-"""ezenec — Control Center GUI (PySide6).
+"""Wiresmith — Control Center GUI (PySide6).
 
 An EZNEC-style antenna modeler front end over the ezcalc engine: open/save .EZ
 models, edit wires/sources/loads, calculate, and view the 2D pattern, feedpoint
 impedance/SWR, an SWR frequency sweep, and segment currents.
 
-Run:  python -m ezenec.app  [model.ez]
+Run:  python -m wiresmith.app  [model.ez]
 """
 
 from __future__ import annotations
@@ -926,7 +926,7 @@ class ControlCenter(QtWidgets.QMainWindow):
         self.sweep_start = self.sweep_stop = None
         self.sweep_steps, self.sweep_z0 = 21, 50.0
         self._load_sweep_settings()
-        self.setWindowTitle("ezenec — Control Center")
+        self.setWindowTitle("Wiresmith — Control Center")
         self.resize(560, 480)
         self._build()
         if path:
@@ -1007,7 +1007,7 @@ class ControlCenter(QtWidgets.QMainWindow):
         }
         for r, (_, key) in enumerate(self.ROWS):
             self.tbl.item(r, 1).setText(vals.get(key, ""))
-        self.setWindowTitle(f"ezenec — {m.title}")
+        self.setWindowTitle(f"Wiresmith — {m.title}")
 
     # ---- file ----
     def open_dialog(self):
@@ -1199,14 +1199,14 @@ class ControlCenter(QtWidgets.QMainWindow):
         return True
 
     def _save_sweep_settings(self):
-        st = QtCore.QSettings("ezenec", "ezenec")
+        st = QtCore.QSettings("wiresmith", "wiresmith")
         st.setValue("sweep/start", self.sweep_start)
         st.setValue("sweep/stop", self.sweep_stop)
         st.setValue("sweep/steps", self.sweep_steps)
         st.setValue("sweep/z0", self.sweep_z0)
 
     def _load_sweep_settings(self):
-        st = QtCore.QSettings("ezenec", "ezenec")
+        st = QtCore.QSettings("wiresmith", "wiresmith")
         try:
             self.sweep_start = float(st.value("sweep/start")) if st.value("sweep/start") is not None else None
             self.sweep_stop = float(st.value("sweep/stop")) if st.value("sweep/stop") is not None else None

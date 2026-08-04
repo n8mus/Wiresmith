@@ -23,7 +23,7 @@ def qapp():
 
 
 def test_control_center_opens_and_summarises(qapp):
-    from ezenec.app import ControlCenter
+    from wiresmith.app import ControlCenter
     w = ControlCenter(str(EXAMPLES / "20m5elya.ez"))
     assert w.tbl.item(0, 1).text() == "20m5elya.ez"
     assert "55 Wires" in w.tbl.item(3, 1).text()
@@ -33,7 +33,7 @@ def test_control_center_opens_and_summarises(qapp):
 
 @needs_ezcalc
 def test_control_center_calculates_and_plots(qapp):
-    from ezenec.app import ControlCenter, LinePlot, PolarPlot
+    from wiresmith.app import ControlCenter, LinePlot, PolarPlot
     w = ControlCenter(str(EXAMPLES / "Dipole1.ez"))
     w.model.sources[0].stype = "V"
     r = w._calc()
@@ -43,7 +43,7 @@ def test_control_center_calculates_and_plots(qapp):
 
 
 def test_new_model_default(qapp):
-    from ezenec.app import ControlCenter
+    from wiresmith.app import ControlCenter
     w = ControlCenter()
     assert len(w.model.wires) == 1 and len(w.model.sources) == 1
 
@@ -52,7 +52,7 @@ def test_new_model_default(qapp):
 def test_current_source_impedance_is_feedpoint(qapp):
     """Regression: a current-source model must report the ANTENNA feedpoint Z,
     not the gyrator host-wire port (which gave SWR ~4900)."""
-    from ezenec import engine, ezfile
+    from wiresmith import engine, ezfile
     m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
     assert m.sources[0].stype == "I"
     r_i = engine.calculate(m)
@@ -66,8 +66,8 @@ def test_current_source_impedance_is_feedpoint(qapp):
 @needs_ezcalc
 def test_wire_loss_changes_impedance(qapp):
     """Copper wire loss must add feedpoint resistance vs a lossless model."""
-    from ezenec import engine, ezfile
-    from ezenec.app import WireLossEditor
+    from wiresmith import engine, ezfile
+    from wiresmith.app import WireLossEditor
     m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
     z0 = engine.calculate(m).impedance
     m.wire_rho, m.wire_mu = 1.72e-8, 1.0
@@ -80,7 +80,7 @@ def test_wire_loss_changes_impedance(qapp):
 def test_pattern_cuts_over_ground(qapp):
     """Over real ground an azimuth cut must not sit at 0 deg elevation (no sky
     wave there); and an elevation cut must return a full vertical plane."""
-    from ezenec import engine, ezfile
+    from wiresmith import engine, ezfile
     m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
     az = engine.calculate(m, cut="azimuth")
     assert az.far_field.at_angle > 0
@@ -95,9 +95,9 @@ def test_sweep_settings_persist_and_rerun(qapp, tmp_path, monkeypatch):
     """The sweep range must stick so the antenna can be adjusted and re-swept
     repeatedly, keeping the previous trace for comparison."""
     from PySide6 import QtCore
-    from ezenec.app import ControlCenter, SwrPlot
-    QtCore.QCoreApplication.setOrganizationName("ezenec-test")
-    st = QtCore.QSettings("ezenec", "ezenec")
+    from wiresmith.app import ControlCenter, SwrPlot
+    QtCore.QCoreApplication.setOrganizationName("wiresmith-test")
+    st = QtCore.QSettings("wiresmith", "wiresmith")
     st.clear()
 
     w = ControlCenter(str(EXAMPLES / "Bydipole1.ez"))
@@ -125,7 +125,7 @@ def test_sweep_settings_persist_and_rerun(qapp, tmp_path, monkeypatch):
 
 
 def test_sweep_bandwidth_helper(qapp):
-    from ezenec.app import SwrPlot
+    from wiresmith.app import SwrPlot
     xs = [14.0 + 0.01 * i for i in range(21)]
     ys = [3.0 - 0.2 * i if i <= 10 else 1.0 + 0.2 * (i - 10) for i in range(21)]
     lo, hi = SwrPlot._bandwidth(xs, ys, 2.0)
@@ -137,8 +137,8 @@ def test_sweep_bandwidth_helper(qapp):
 def test_3d_pattern_with_peak_elevation(qapp):
     """The 3D pattern must report peak gain with its elevation angle, and the
     Plot3D widget must paint."""
-    from ezenec import engine, ezfile
-    from ezenec.app import Plot3D
+    from wiresmith import engine, ezfile
+    from wiresmith.app import Plot3D
     m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
     p3 = engine.pattern_3d(m)
     assert len(p3.thetas) >= 10 and len(p3.phis) >= 36
@@ -154,7 +154,7 @@ def test_3d_pattern_with_peak_elevation(qapp):
 def test_wire_in_ground_plane_reports_clearly(qapp):
     """A horizontal wire at Z=0 over real ground is invalid (NEC rejects it);
     the app must warn beforehand and surface the NEC error, not fail silently."""
-    from ezenec import engine, ezfile
+    from wiresmith import engine, ezfile
     m = ezfile.read(str(EXAMPLES / "Dipole1.ez"))
     m.ground, m.ganal, m.media = "R", "H", [ezfile.Medium(0.005, 13.0)]
     warns = engine.geometry_warnings(m)
@@ -168,7 +168,7 @@ def test_wire_in_ground_plane_reports_clearly(qapp):
 def test_elevated_antenna_over_ground_3d_ok(qapp):
     """A properly elevated antenna over real ground gives a 3D pattern with the
     beam aloft, and raises no geometry warning."""
-    from ezenec import engine, ezfile
+    from wiresmith import engine, ezfile
     m = ezfile.Model(title="up", freq_mhz=14.0, ground="R", ganal="H",
                      media=[ezfile.Medium(0.005, 13.0)])
     m.wires = [ezfile.Wire((-5, 0, 10), (5, 0, 10), 0.002, 21)]
@@ -182,7 +182,7 @@ def test_elevated_antenna_over_ground_3d_ok(qapp):
 def test_grounded_vertical_not_flagged(qapp):
     """A base-grounded vertical (base at Z=0, tip up) is valid and must not be
     warned about."""
-    from ezenec import engine, ezfile
+    from wiresmith import engine, ezfile
     m = ezfile.read(str(EXAMPLES / "Vert1.ez"))
     assert engine.geometry_warnings(m) == []
     engine.pattern_3d(m)  # runs without error
@@ -194,9 +194,9 @@ def test_wires_editor_awg_gauge(qapp):
     diameter units, and the gauge must survive save/reopen."""
     import os
     import tempfile
-    from ezenec import ezfile
-    from ezenec.app import WiresEditor
-    from ezenec.necdeck import awg_diameter_m
+    from wiresmith import ezfile
+    from wiresmith.app import WiresEditor
+    from wiresmith.necdeck import awg_diameter_m
 
     m = ezfile.read(str(EXAMPLES / "Bydipole1.ez"))
     d = WiresEditor(m, None)

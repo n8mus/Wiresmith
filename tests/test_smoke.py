@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from ezenec import necout
+from wiresmith import necout
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 NEC2C = pathlib.Path(os.environ.get("EZENEC_NEC2C", ROOT / "reference/upstream/nec2c/nec2c"))

@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from ezenec import lastz, necout
+from wiresmith import lastz, necout
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 EZCALC = ROOT / "engine/build/ezcalc"
@@ -71,9 +71,9 @@ def test_transmission_line_impedance_matches_eznec(tmp_path):
 @needs_ezcalc
 @pytest.mark.skipif(TLTEST_DECK is None, reason="tltest fixture missing")
 def test_nt_card_reproduces_eznec_tl_impedance(tmp_path):
-    """Our computed NT card (from ezenec.network) reproduces EZNEC's TL result
+    """Our computed NT card (from wiresmith.network) reproduces EZNEC's TL result
     in the same topology — closing the loop from the network module to EZNEC."""
-    from ezenec.network import TransmissionLine
+    from wiresmith.network import TransmissionLine
 
     rows = lastz.parse((GOLDEN / "TLtest_lossless_LastZ.txt").read_text())
     z_eznec = rows[0].impedance

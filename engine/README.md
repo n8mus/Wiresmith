@@ -50,7 +50,7 @@ before enabling symmetry.
   0.002 dB. Limitation: near-field output (`unere`) still uses the perfect
   image under MININEC — fine for the far-field/impedance use MININEC exists
   for; revisit if near-field-over-MININEC is needed.
-- **RMS source convention** lives at the Python boundary (`ezenec/convention.py`),
+- **RMS source convention** lives at the Python boundary (`wiresmith/convention.py`),
   not the engine: the engine stays pure-NEC (peak). EZNEC amplitudes are RMS
   (nec_peak = eznec_rms·√2); Z, power, and dBi gain are convention-invariant.
 

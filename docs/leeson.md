@@ -3,7 +3,7 @@
 NEC-2 mis-models elements whose connected wires have different diameters
 (telescoping Yagi tubing). EZNEC corrects this with Leeson's equivalent-element
 method ("Physical Design of Yagi Antennas", ARRL 1992). Ours is in
-`ezenec/leeson.py`; applicability rules per the EZNEC manual are enforced
+`wiresmith/leeson.py`; applicability rules per the EZNEC manual are enforced
 (collinear ≥2-wire group, ≥2 diameters, open or grounded ends, within ~15% of
 half/quarter-wave resonance).
 

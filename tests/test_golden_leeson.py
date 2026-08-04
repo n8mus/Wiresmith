@@ -20,8 +20,8 @@ import subprocess
 
 import pytest
 
-from ezenec import necout, openpf
-from ezenec.leeson import Section, correct_symmetric_element
+from wiresmith import necout, openpf
+from wiresmith.leeson import Section, correct_symmetric_element
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 EZCALC = ROOT / "engine/build/ezcalc"

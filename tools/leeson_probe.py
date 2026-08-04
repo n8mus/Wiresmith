@@ -6,8 +6,8 @@ that Z. Compare EZNEC's recovered substitution to our leeson.py recipe.
 """
 import subprocess, sys, os, time, math
 sys.path.insert(0, '/home/jon/EZENEC')
-from ezenec import ezfile, necout, lastz
-from ezenec.leeson import Section, correct_symmetric_element, equivalent_half
+from wiresmith import ezfile, necout, lastz
+from wiresmith.leeson import Section, correct_symmetric_element, equivalent_half
 
 WINE = dict(os.environ, WINEPREFIX=os.path.expanduser('~/.wine-eznec'),
             DISPLAY=':99', WINEDEBUG='-all')

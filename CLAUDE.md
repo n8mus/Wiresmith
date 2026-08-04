@@ -1,4 +1,4 @@
-# ezenec — EZNEC-for-Linux rebuild
+# wiresmith — EZNEC-for-Linux rebuild
 
 Full plan, algorithm deep-dive, and phase list: **PROJECT_OUTLINE.md** (authoritative).
 Target: functional parity with EZNEC Pro/2+ v7.0.4, then AI design automation (Phase 7).
@@ -23,6 +23,6 @@ Target: functional parity with EZNEC Pro/2+ v7.0.4, then AI design automation (P
 
 ## Conventions
 - Engine: C, GPL-2, double precision; no GUI deps in `engine/`.
-- Python: `ezenec/` package drives everything; GUI code imports model layer, never engine directly
+- Python: `wiresmith/` package drives everything; GUI code imports model layer, never engine directly
   (always through the CLI/JSON boundary so the AI layer gets the same interface).
 - Task list tracks phase progress; update statuses as work lands.

@@ -1,6 +1,6 @@
 # .EZ file format — authoritative layout
 
-Implemented in `ezenec/ezfile.py` (reader + writer). Derived from AutoEZ's VBA
+Implemented in `wiresmith/ezfile.py` (reader + writer). Derived from AutoEZ's VBA
 (ReadWriteEZ module, ac6la.com — AutoEZ writes .ez files EZNEC reads), verified
 against the 54-model corpus (28/28 distinct files parse; known models match
 their documented values) and end-to-end: our writer's files are accepted and
@@ -45,15 +45,15 @@ stub, −2 = open; Z0 sign = reversed; length > 0 metres, < 0 −degrees,
 
 Virtual segments are stored as one extra distant wire whose segments are the
 nodes (header NVirt + block 18 mapping) — the same representation
-`ezenec/virtualseg.py` uses, confirmed by EZNEC's own NEC export.
+`wiresmith/virtualseg.py` uses, confirmed by EZNEC's own NEC export.
 
-## Deck generation (`ezenec/necdeck.py`)
+## Deck generation (`wiresmith/necdeck.py`)
 Model → NEC-2 deck with EZNEC's conventions, several confirmed verbatim from
 EZNEC's export: RMS→peak ×√2 on EX; current sources via the gyrator NT
 (Y11=Y22=0, Y12=j1) on a distant 3-seg wire; MININEC ground = our GN 3;
 loads evaluated to LD 4 at the deck frequency (parallel-connected = shunt NT);
 lossless lines = native TL (length/VF, negative Z0 = crossed); lossy lines =
-computed NT from `ezenec.network`. v1 limitations raise NotImplementedError:
+computed NT from `wiresmith.network`. v1 limitations raise NotImplementedError:
 split sources, TL stubs, Laplace loads, second medium.
 
 ## Validation highlights (tests/test_ezfile.py)

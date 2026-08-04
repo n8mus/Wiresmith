@@ -1,14 +1,14 @@
 [Desktop Entry]
 Type=Application
 Version=1.1
-Name=ezenec
+Name=Wiresmith
 GenericName=Antenna Modeler
 Comment=Model and analyse antennas with the NEC-2 method of moments
 Exec=EZENEC_EXEC %f
-Icon=ezenec
+Icon=wiresmith
 Terminal=false
 Categories=Science;Engineering;Electronics;HamRadio;
 Keywords=antenna;NEC;NEC-2;EZNEC;ham;amateur radio;RF;SWR;radiation pattern;
-MimeType=application/x-eznec-model;
+MimeType=application/x-wiresmith-model;
 StartupNotify=true
-StartupWMClass=ezenec
+StartupWMClass=wiresmith

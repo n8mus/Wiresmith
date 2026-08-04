@@ -8,7 +8,7 @@ line that feeds the antenna, or the internal nodes of a phased-array feed system
 ## Representation
 NEC requires every insertion object to sit on a real segment, so — exactly as
 EZNEC's own NEC export does — each virtual number (1–999) becomes a segment on a
-distant isolated wire (`ezenec/virtualseg.py`). Geometry chosen empirically
+distant isolated wire (`wiresmith/virtualseg.py`). Geometry chosen empirically
 against ezcalc:
 - **length 0.005 m** — short, so the segment's self-impedance is high (a nearly
   open node that doesn't shunt the connected objects); ~0.007% node error at HF,

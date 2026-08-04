@@ -5,9 +5,9 @@ import subprocess
 
 import pytest
 
-from ezenec import necout
-from ezenec.network import TransmissionLine, shunt_load
-from ezenec.virtualseg import VirtualSegments
+from wiresmith import necout
+from wiresmith.network import TransmissionLine, shunt_load
+from wiresmith.virtualseg import VirtualSegments
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 EZCALC = ROOT / "engine/build/ezcalc"

@@ -31,7 +31,7 @@ Commands confirmed working:
 
 ## Reliable golden channel: OpenPF
 `4|&H2134` then `6|1|<path>.PF` writes an **OpenPF** far-field file (documented
-format, manual pp. 203-208; parser in `ezenec/openpf.py`). Contains per-cut
+format, manual pp. 203-208; parser in `wiresmith/openpf.py`). Contains per-cut
 relative gain in dBi for total/horizontal/vertical/circular components at every
 azimuth/elevation angle. This is the validated cross-engine metric — see
 `tests/test_golden_openpf.py`.
@@ -44,7 +44,7 @@ our parser skips it by its length field. That embedded copy is a useful second
 specimen for the .EZ-format work (see docs/ez-format.md).
 
 ## Impedance via frequency sweep — WORKING
-LastZ.txt (comma-delimited Z + SWR, parser `ezenec/lastz.py`) is the clean
+LastZ.txt (comma-delimited Z + SWR, parser `wiresmith/lastz.py`) is the clean
 impedance channel, written on any SWR/frequency sweep. To harvest it:
 1. Sweep config lives *inside* each .EZ file. On a stock example, open the
    Frequency Sweep dialog, enable "Read Frequencies From File", and set its path

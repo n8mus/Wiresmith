@@ -1,6 +1,6 @@
 # EZNEC two-port insertion objects (transmission lines, transformers, L-networks)
 
-Implemented in `ezenec/network.py` as computed NEC **NT** (Y-parameter) cards.
+Implemented in `wiresmith/network.py` as computed NEC **NT** (Y-parameter) cards.
 NEC's native TL card is lossless only, but its NT card carries an arbitrary
 complex admittance matrix, and the ezcalc engine already consumes NT natively
 (network.c) — so every EZNEC two-port becomes a computed NT card with **no engine
@@ -49,7 +49,7 @@ A controlled two-wire + transmission-line model (`tests/golden/lastz/tltest.nec`
 source wire -> 50 ohm 30 m line -> 100 ohm load) run in EZNEC gives feedpoint
 Z = 0.022 + j71.814 ohm at 14 MHz (`TLtest_lossless_LastZ.txt`). ezcalc's native
 TL card reproduces it to 0.05 %, and — the loop-closing check — our computed NT
-card (`ezenec.network.TransmissionLine`) reproduces it in the same topology to
+card (`wiresmith.network.TransmissionLine`) reproduces it in the same topology to
 the same tolerance (`tests/test_golden_impedance.py`). The residual reactance gap
 is EZNEC's c = 299.7925 vs the engine's CVEL = 299.8.
 

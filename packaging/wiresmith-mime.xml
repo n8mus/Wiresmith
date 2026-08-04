@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/x-eznec-model">
-    <comment>EZNEC antenna model</comment>
+  <mime-type type="application/x-wiresmith-model">
+    <comment>EZNEC antenna model (.ez)</comment>
     <glob pattern="*.ez"/>
     <glob pattern="*.EZ"/>
-    <icon name="ezenec"/>
+    <icon name="wiresmith"/>
   </mime-type>
 </mime-info>

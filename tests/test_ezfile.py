@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from ezenec import ezfile, lastz, necdeck, necout
+from wiresmith import ezfile, lastz, necdeck, necout
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "reference/examples"

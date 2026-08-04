@@ -1,26 +1,26 @@
-# The ezenec application
+# The wiresmith application
 
 A working EZNEC-style antenna modeler over the ezcalc engine.
 
 ```
-.venv/bin/ezenec [model.ez]        # or  python -m ezenec.app
+.venv/bin/wiresmith [model.ez]        # or  python -m wiresmith.app
 ```
 
 ## Layers
-- `ezenec/ezfile.py` — .EZ model read/write (the file layer).
-- `ezenec/necdeck.py` — Model → NEC-2 deck with EZNEC conventions.
-- `ezenec/engine.py` — run a Model through ezcalc, return a `Result`
+- `wiresmith/ezfile.py` — .EZ model read/write (the file layer).
+- `wiresmith/necdeck.py` — Model → NEC-2 deck with EZNEC conventions.
+- `wiresmith/engine.py` — run a Model through ezcalc, return a `Result`
   (impedance, SWR, far-field cut, per-segment currents in RMS). This is the
   library boundary the GUI and any AI-automation layer call:
   ```python
-  from ezenec import ezfile, engine
+  from wiresmith import ezfile, engine
   m = ezfile.read("dipole.ez")
   r = engine.calculate(m)
   print(r.impedance, r.swr50, r.far_field.peak_dbi, r.far_field.front_to_back())
   sweep = engine.swr_sweep(m, 13.5, 14.5, 21)   # [(f, Z, SWR), ...]
   ```
-- `ezenec/app.py` — PySide6 Control Center.
-- `ezenec/units.py` — display-unit conversion (model stores metres).
+- `wiresmith/app.py` — PySide6 Control Center.
+- `wiresmith/units.py` — display-unit conversion (model stores metres).
 
 ## Control Center
 The main window mirrors EZNEC's: a model-summary table (double-click a row to
@@ -91,12 +91,12 @@ engine/file layers already cover these — see PROJECT_OUTLINE.md phases 4–5.
 
 ## Desktop integration
 `scripts/install-launcher.sh` installs, per-user (no root):
-- `~/.local/share/applications/ezenec.desktop` — menu entry under
+- `~/.local/share/applications/wiresmith.desktop` — menu entry under
   Science/Engineering/Electronics/HamRadio; `Exec` is resolved at install time
   to the repo's venv entry point, and takes an optional file argument (`%f`).
-- `~/.local/share/icons/hicolor/scalable/apps/ezenec.svg` — the app icon.
-- `~/.local/share/mime/packages/ezenec-mime.xml` — registers
-  `application/x-eznec-model` for `*.ez`/`*.EZ` and makes ezenec its default
+- `~/.local/share/icons/hicolor/scalable/apps/wiresmith.svg` — the app icon.
+- `~/.local/share/mime/packages/wiresmith-mime.xml` — registers
+  `application/x-wiresmith-model` for `*.ez`/`*.EZ` and makes wiresmith its default
   handler, so double-clicking a model in the file manager opens it.
 Sources live in `packaging/`. Uninstall with `--uninstall`. The desktop entry
 passes `desktop-file-validate`.

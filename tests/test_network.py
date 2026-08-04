@@ -12,8 +12,8 @@ import subprocess
 
 import pytest
 
-from ezenec import necout
-from ezenec.network import (
+from wiresmith import necout
+from wiresmith.network import (
     C_M_MHZ, NEPERS_PER_DB, Branch, LNetwork, TransmissionLine, Transformer,
 )
 

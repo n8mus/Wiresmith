@@ -1,7 +1,7 @@
 # EZNEC-for-Linux — Deep Dive & Project Outline
 
 Goal: a native Linux (Arch) application with full functional parity with EZNEC Pro/2+ v7.0,
-followed by an AI-driven design-automation layer. Working name: **ezenec** (final name TBD —
+followed by an AI-driven design-automation layer. Name: **Wiresmith** (chosen 2026-08-04 —
 EZNEC® is a registered trademark of Roy W. Lewallen; a shipped version needs a distinct name
 and a "not affiliated" notice).
 
@@ -218,7 +218,7 @@ the NEC core). License consequence: GPL-2 for the whole app (acceptable; confirm
 2. License: GPL-2 (forced if we base on nec2c/xnec2c code) — OK?
 3. Sudo moment for package installs when we start.
 4. Do you own an NEC-4.2 or NEC-5 license? (If yes: external-engine support moves up.)
-5. App name (EZNEC® is trademarked; "ezenec" working title).
+5. App name (EZNEC® is trademarked; "wiresmith" working title).
 
 ## Reference materials in this repo (`reference/`)
 - `EZW70_User_Manual.pdf` (239 pp) + extracted `manual.txt`
