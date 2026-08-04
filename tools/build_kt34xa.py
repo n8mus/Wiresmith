@@ -42,7 +42,7 @@ def build(l10_uh: float, l15_uh: float, pos10_in: float, pos15_in: float,
           tl_z0: float = 390.0, tl_len_in: float = 57.0,
           feed: str = "balun", comp_c_pf: float = 0.0,
           comp_fr_mhz: float = 0.0, dl15_drv_uh: float = 0.0,
-          dpos15_drv_in: float = 0.0) -> ezfile.Model:
+          dpos15_drv_in: float = 0.0, c10_scale: float = 1.0) -> ezfile.Model:
     """feed: 'balun' = T-match + 4:1 (the real antenna); 'rod' = source
     directly on the T-rod centre, no transformer (reference 200 ohm);
     'direct' = source at the element centre, no T-match at all.
@@ -69,7 +69,9 @@ def build(l10_uh: float, l15_uh: float, pos10_in: float, pos15_in: float,
         connects wires at shared endpoints). Returns the centre wire number."""
         x = BOOM_POS[name] * IN
         half = HALF[name] * IN * (tip_scale if name != "D2" else 1.0)
-        loading = ((pos10_in, C10.get(name), l10_uh), (pos15_in, C15, l15_uh))
+        c10v = C10.get(name)
+        loading = ((pos10_in, c10v * c10_scale if c10v else c10v, l10_uh),
+                   (pos15_in, C15, l15_uh))
         if name in ("FD", "RD"):         # driven-cell-specific 15m tuning
             loading = (loading[0],
                        (loading[1][0] + dpos15_drv_in, loading[1][1],
@@ -178,7 +180,7 @@ if __name__ == "__main__":
     # the real linear-loading cell does; found by workflow sweep, took 20m
     # from SWR 2.7 to 1.5-1.6 with 10m intact
     raw = sys.argv[1:]
-    feed, comp_c, comp_fr, dl15, dpos15 = "balun", 200.0, 11.0, 0.0, 0.0
+    feed, comp_c, comp_fr, dl15, dpos15, c10s = "balun", 200.0, 11.0, 0.0, 0.0, 1.0
     for a in list(raw):
         if a in ("balun", "rod", "direct"):
             feed = a; raw.remove(a)
@@ -186,6 +188,8 @@ if __name__ == "__main__":
             comp_c, comp_fr = (float(x) for x in a[5:].split(",")); raw.remove(a)
         elif a.startswith("drv="):       # drv=dL15_uH,dpos15_in
             dl15, dpos15 = (float(x) for x in a[4:].split(",")); raw.remove(a)
+        elif a.startswith("c10s="):      # scale factory C10 (keeps trap fr with lower L)
+            c10s = float(a[5:]); raw.remove(a)
     args = [float(a) for a in raw] or [1.45, 1.45, 91.0, 112.0, 0.985]
     m = build(args[0], args[1], args[2], args[3],
               args[4] if len(args) > 4 else 0.985, True,
@@ -193,7 +197,7 @@ if __name__ == "__main__":
               args[6] if len(args) > 6 else 4.5,
               args[7] if len(args) > 7 else 435.0,
               args[8] if len(args) > 8 else 57.0,
-              feed, comp_c, comp_fr, dl15, dpos15)
+              feed, comp_c, comp_fr, dl15, dpos15, c10s)
     warns = engine.geometry_warnings(m)
     for w in warns:
         print("warn:", w)
