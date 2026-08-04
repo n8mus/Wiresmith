@@ -934,7 +934,8 @@ class AntennaView(QtWidgets.QWidget):
         self.setWindowTitle(f"View Antenna — {model.title}")
         self.resize(600, 640)
         # default plane: the two axes with the largest extent
-        pts = [c for w in model.wires for c in (w.end1, w.end2)] or [(0, 0, 0)]
+        pts = [c for w in model.antenna_wires()
+               for c in (w.end1, w.end2)] or [(0, 0, 0)]
         spans = [max(p[a] for p in pts) - min(p[a] for p in pts) for a in range(3)]
         wide = sorted(range(3), key=lambda a: -spans[a])[:2]
         self.plane = 0
@@ -976,7 +977,11 @@ class _GeomCanvas(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         p.fillRect(self.rect(), QtGui.QColor("white"))
-        wires = [w for w in m.wires if abs(w.end1[0]) < 1e5]
+        # only the physical antenna: distant virtual-node wires (networks,
+        # current-source hosts) would collapse the auto-scale to a dot
+        numbered = [(i, w) for i, w in enumerate(m.wires, 1)
+                    if m.is_antenna_wire(w)]
+        wires = [w for _i, w in numbered]
         if not wires:
             return
         pts = [c for w in wires for c in (w.end1, w.end2)]
@@ -1049,8 +1054,8 @@ class _GeomCanvas(QtWidgets.QWidget):
         # wire numbers
         p.setPen(QtGui.QColor(0, 0, 170))
         p.setFont(QtGui.QFont("", 7))
-        if len(wires) <= 12:
-            for i, w_ in enumerate(wires, 1):
+        if len(numbered) <= 12:
+            for i, w_ in numbered:
                 mid = tuple((a + b) / 2 for a, b in zip(w_.end1, w_.end2))
                 p.drawText(scr(mid) + QtCore.QPointF(4, -4), str(i))
 
@@ -1060,6 +1065,8 @@ class _GeomCanvas(QtWidgets.QWidget):
                 if not (1 <= it.wire <= len(m.wires)):
                     continue
                 w_ = m.wires[it.wire - 1]
+                if not m.is_antenna_wire(w_):    # marker on a virtual node
+                    continue
                 fr = it.percent / 100.0
                 pt = tuple(a + fr * (b - a) for a, b in zip(w_.end1, w_.end2))
                 c = scr(pt)

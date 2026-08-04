@@ -202,13 +202,16 @@ class Model:
     # physical antenna; ignore them for height purposes
     _FAR_M = 1000.0
 
-    def _antenna_wires(self) -> list[Wire]:
-        return [w for w in self.wires
-                if max(abs(c) for c in (*w.end1[:2], *w.end2[:2])) < self._FAR_M]
+    def is_antenna_wire(self, w: Wire) -> bool:
+        return max(abs(c) for c in (*w.end1[:2], *w.end2[:2])) < self._FAR_M
+
+    def antenna_wires(self) -> list[Wire]:
+        """The physical antenna: every wire except distant virtual nodes."""
+        return [w for w in self.wires if self.is_antenna_wire(w)]
 
     def antenna_min_z(self) -> float:
         """Lowest point of the physical antenna, metres."""
-        ws = self._antenna_wires() or self.wires
+        ws = self.antenna_wires() or self.wires
         return min(min(w.end1[2], w.end2[2]) for w in ws) if ws else 0.0
 
     def raise_to(self, z_m: float) -> float:
@@ -216,9 +219,8 @@ class Model:
         z_m (distant virtual wires untouched). Returns the applied delta."""
         delta = z_m - self.antenna_min_z()
         if delta:
-            far = self._FAR_M
             for i, w in enumerate(self.wires):
-                if max(abs(c) for c in (*w.end1[:2], *w.end2[:2])) < far:
+                if self.is_antenna_wire(w):
                     self.wires[i] = Wire(
                         (w.end1[0], w.end1[1], w.end1[2] + delta),
                         (w.end2[0], w.end2[1], w.end2[2] + delta),

@@ -345,3 +345,16 @@ def test_antenna_height_dialog(qapp, monkeypatch):
     w.edit_height()
     assert w.model.antenna_min_z() == pytest.approx(12.0)
     assert w._dirty
+
+
+def test_antenna_view_ignores_virtual_wires(qapp):
+    """Regression: the KT-34XA's balun virtual-node wire 10 km out must not
+    collapse the antenna view's auto-scale to a dot."""
+    from wiresmith import ezfile
+    from wiresmith.app import AntennaView
+    m = ezfile.read(str(ROOT / "antenna models/KT34XA.ez"))
+    phys = m.antenna_wires()
+    assert len(phys) == len(m.wires) - 1          # exactly the virtual node out
+    assert all(abs(w.end1[0]) < 20 for w in phys)  # all within the boom span
+    v = AntennaView(m)
+    v.canvas.grab()                                # paints, filtered
