@@ -1,19 +1,22 @@
-"""Resize the Super Mini-Loop for a target 80/75 m frequency.
+"""Optimize the Super Mini-Loop shape for one 80 m frequency under a height cap.
 
-Held fixed: the 80 ft top, the 4" gaps, the ladder line (450 ohm / VF 0.91,
-modelled as the shorted stub), and the published 1.89 ft drop from the
-ladder's shorted end G-H down to the feed (the cord to the balun) — so the
-sloper A-E follows from the top A-B and the ladder B-G.
+Free (feet): top height (<= --max-height), top half A-B, ladder B-G, and the
+feed drop below the top (so the slopers A-E = hypot(A-B, drop)).
+Constraints: feed >= 1 ft below the ladder's shorted end G-H (the cord to the
+balun), feed >= --min-feed ft above ground, A-B <= --max-ab.
+Held: 450 ohm / VF 0.91 ladder line (shorted stub), #12 copper, 4" gaps,
+average ground, SWR referenced to 200 ohm (4:1 balun into 50 ohm coax).
 
-Free: A-B (the top half) and B-G (the ladder). Matching 200 ohm (the 4:1
-balun into 50 ohm coax) at one frequency leaves a whole family of (A-B, B-G)
-pairs — a longer top wants a shorter ladder — so for each A-B the ladder is
-solved for the lowest SWR at the target, then the family member with the
-widest 2:1 bandwidth around the target wins (SWR at the target must be
-<= 1.1).
-80 m only: other bands are checked afterwards, not optimized for. Every number is a real engine run.
+Objective (minimised), all real engine runs:
+    - G30                      dBi at 30 deg elevation, best azimuth (DX-ish)
+    - 0.3 * Gpeak              peak gain
+    + 4 * (SWRedge - 1)        worst SWR at f0 +/- 100 kHz (2:1 width proxy)
+    + 20 * max(0, SWR0 - 1.15) SWR at f0 must be ~ matched
+Differential evolution (scipy, all cores), then the winner is re-measured with
+a full 2:1 sweep and the hemisphere pattern, and at finer segmentation.
 
-Usage: python tools/optimize_superloop.py 3.921 3.853 3.525 [--save]
+Usage: python tools/optimize_superloop.py 3.921 [3.853 ...] [--max-height 60]
+                                          [--save] [--maxiter 40]
 """
 
 from __future__ import annotations
@@ -22,128 +25,145 @@ import argparse
 import math
 import pathlib
 import sys
+import time
 
 import numpy as np
-from scipy.optimize import minimize_scalar
+from scipy.optimize import differential_evolution
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import build_superloop as b  # noqa: E402
-from wiresmith import engine, ezfile  # noqa: E402
+from wiresmith import engine, ezfile, necdeck, necout, segcheck  # noqa: E402
 
-GAP_FT = math.sqrt(59.0 ** 2 - 49.75 ** 2) - (29 + 10 / 12)   # 1.89 ft
 Z0 = 200.0
+OPT_FTOP = 8.0          # segmentation frequency while searching (80 m only)
+FINAL_FTOP = 18.168     # the published models' segmentation
+CFG = dict(max_height=60.0, min_feed=8.0, max_ab=75.0, cord=1.0)
 
 
-def model(ab: float, bg: float, f0: float | None = None):
-    m = b.build("stub", ab_ft=ab, bg_ft=bg, ae_ft=math.hypot(ab, bg + GAP_FT))
-    if f0:
-        m.freq_mhz = f0
+def model(x, f0, ftop=OPT_FTOP):
+    top, ab, bg, drop = x
+    b.F_TOP_MHZ = ftop
+    m = b.build("stub", top_ft=top, ab_ft=ab, bg_ft=bg, ae_ft=math.hypot(ab, drop))
+    m.freq_mhz = f0
     return m
 
 
-def swr_at(ab, bg, f):
+def feasible(x) -> float:
+    """0 if OK, else how far outside (feet) — used as a penalty."""
+    top, ab, bg, drop = x
+    v = 0.0
+    v += max(0.0, top - CFG["max_height"])
+    v += max(0.0, (bg + CFG["cord"]) - drop)                 # feed below G-H
+    v += max(0.0, CFG["min_feed"] - (top - drop))            # feed off ground
+    v += max(0.0, ab - CFG["max_ab"])
+    return v
+
+
+def pattern(m, step_az=10):
+    """(peak dBi, takeoff deg, best dBi @ 30 deg, best dBi @ 20 deg, Z at f0)."""
+    rp = f"RP 0 91 {360 // step_az + 1} 1000 0 0 1 {step_az}"
+    text = engine._run_deck(necdeck.generate(m, rp_card=rp))
+    z = engine.source_impedances(m, text)[0]
+    pts = necout.parse_far_field(text)[0]
+    best = max(pts, key=lambda p: p.total_db)
+    g30 = max(p.total_db for p in pts if abs(p.theta - 60.0) < 0.01)
+    g20 = max(p.total_db for p in pts if abs(p.theta - 70.0) < 0.01)
+    return best.total_db, 90.0 - best.theta, g30, g20, z
+
+
+def score(x, f0):
+    pen = feasible(x)
+    if pen > 0:
+        return 100.0 + 10 * pen
     try:
-        return engine.swr(engine.impedance_at(model(ab, bg), f), Z0)
-    except ValueError:          # geometry impossible (below ground)
-        return 1e3
+        m = model(x, f0)
+        gpk, _to, g30, _g20, z = pattern(m)
+        s0 = engine.swr(z, Z0)
+        se = max(engine.swr(engine.impedance_at(m, f0 + d), Z0) for d in (-0.1, 0.1))
+    except Exception:
+        return 200.0
+    se = min(se, 10.0)
+    return -g30 - 0.3 * gpk + 4.0 * (se - 1.0) + 20.0 * max(0.0, min(s0, 10.0) - 1.15)
 
 
-def bandwidth(ab, bg, f0, half=0.2, n=41):
-    """2:1 span (MHz) containing f0, and the sweep (f, swr)."""
+def two_to_one(m, f0, half=0.3, n=61):
     fs = np.linspace(f0 - half, f0 + half, n)
-    sw = [engine.swr(engine.impedance_at(model(ab, bg), f), Z0) for f in fs]
+    sw = np.array([engine.swr(engine.impedance_at(m, f), Z0) for f in fs])
     i0 = int(np.argmin(abs(fs - f0)))
     if sw[i0] > 2.0:
-        return 0.0, None, None
-    def edge(step):
-        k = i0
-        while 0 <= k + step < n and sw[k + step] <= 2.0:
-            k += step
-        j = k + step
-        if 0 <= j < n:
-            t = (2.0 - sw[k]) / (sw[j] - sw[k])
-            return fs[k] + t * (fs[j] - fs[k])
-        return fs[k]          # still under 2:1 at the sweep's edge
-    lo, hi = edge(-1), edge(1)
-    return hi - lo, lo, hi
+        return None, None
+    lo = hi = i0
+    while lo > 0 and sw[lo - 1] <= 2.0:
+        lo -= 1
+    while hi < n - 1 and sw[hi + 1] <= 2.0:
+        hi += 1
+
+    def cross(a, c):
+        return fs[a] + (2.0 - sw[a]) / (sw[c] - sw[a]) * (fs[c] - fs[a])
+
+    return (cross(lo, lo - 1) if lo > 0 else fs[0]), (cross(hi, hi + 1) if hi < n - 1 else fs[-1])
 
 
-def best_ladder(ab, f0):
-    r = minimize_scalar(lambda bg: swr_at(ab, bg, f0), bounds=(5.0, 75.0),
-                        method="bounded", options={"xatol": 0.02})
-    return r.x, r.fun
+def report(x, f0, ftop=FINAL_FTOP):
+    m = model(x, f0, ftop)
+    gpk, to, g30, g20, z = pattern(m, step_az=5)
+    lo, hi = two_to_one(m, f0)
+    top, ab, bg, drop = x
+    return dict(m=m, top=top, ab=ab, bg=bg, drop=drop, ae=math.hypot(ab, drop),
+                feed=top - drop, gh=top - bg, span=2 * ab + 4 / 12,
+                wire=2 * (ab + bg + math.hypot(ab, drop)), z=z, swr=engine.swr(z, Z0),
+                lo=lo, hi=hi, gpk=gpk, to=to, g30=g30, g20=g20)
 
 
-MAX_SWR = 1.1
-
-
-def optimize(f0: float, abs_ft=None):
-    abs_ft = abs_ft if abs_ft is not None else np.arange(46.0, 66.1, 2.0)
-    rows = []
-    for ab in abs_ft:
-        bg, s = best_ladder(ab, f0)
-        if s > MAX_SWR:
-            rows.append((ab, bg, s, 0.0, None, None)); continue
-        bw, lo, hi = bandwidth(ab, bg, f0)
-        rows.append((ab, bg, s, bw, lo, hi))
-    good = [r for r in rows if r[2] <= MAX_SWR]
-    if not good:
-        return rows, None
-    k = max(range(len(good)), key=lambda i: good[i][3])
-    # refine A-B around the winner at 0.25 ft
-    ab0 = good[k][0]
-    fine = []
-    for ab in np.arange(ab0 - 1.75, ab0 + 1.76, 0.25):
-        bg, s = best_ladder(ab, f0)
-        if s <= MAX_SWR:
-            bw, lo, hi = bandwidth(ab, bg, f0)
-            fine.append((ab, bg, s, bw, lo, hi))
-    win = max(fine or [good[k]], key=lambda r: r[3])
-    return rows, win
-
-
-def describe(ab, bg, f0):
-    m = model(ab, bg, f0)
-    ae = math.hypot(ab, bg + GAP_FT)
-    z = engine.impedance_at(m, f0)
-    feed = 80.0 - (bg + GAP_FT)
-    rows = engine.band_summary(m, [("80 m", f0)], z0=Z0)
-    return dict(ab=ab, bg=bg, ae=ae, span=2 * ab + 4 / 12, feed=feed,
-                ladder_end=80.0 - bg, wire=2 * (ab + ae + bg), z=z, rows=rows)
+def show(tag, r):
+    bw = f"{(r['hi'] - r['lo']) * 1000:.0f} kHz ({r['lo']:.3f}-{r['hi']:.3f})" if r["lo"] else "none"
+    print(f"  {tag}: top {r['top']:.1f} ft, A-B {r['ab']:.2f}, ladder {r['bg']:.2f}, "
+          f"slopers {r['ae']:.2f} ft; span {r['span']:.1f}, feed {r['feed']:.1f}, "
+          f"G-H {r['gh']:.1f} ft, wire {r['wire']:.0f} ft")
+    print(f"      Z {r['z'].real:.1f}{r['z'].imag:+.1f}j SWR {r['swr']:.2f}; 2:1 {bw}; "
+          f"peak {r['gpk']:.2f} dBi @ {r['to']:.0f}°; {r['g30']:.2f} dBi @ 30°, "
+          f"{r['g20']:.2f} dBi @ 20°")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("freqs", nargs="+", type=float)
+    ap.add_argument("--max-height", type=float, default=60.0)
+    ap.add_argument("--max-ab", type=float, default=75.0)
+    ap.add_argument("--min-feed", type=float, default=8.0)
+    ap.add_argument("--maxiter", type=int, default=40)
     ap.add_argument("--save", action="store_true")
+    ap.add_argument("--label", default="model 2")
     a = ap.parse_args()
+    CFG.update(max_height=a.max_height, max_ab=a.max_ab, min_feed=a.min_feed)
+    H = a.max_height
+    bounds = [(H * 0.6, H), (30.0, a.max_ab), (5.0, H - a.min_feed - 1), (6.0, H - a.min_feed)]
     for f0 in a.freqs:
-        rows, win = optimize(f0)
-        print(f"\n=== {f0} MHz — family of 200-ohm matches (A-B, best ladder) ===")
-        print(f"{'A-B ft':>7} {'B-G ft':>7} {'SWR':>5} {'2:1 kHz':>8}  range")
-        for ab, bg, s, bw, lo, hi in rows:
-            rng = f"{lo:.3f}-{hi:.3f}" if lo else ""
-            print(f"{ab:7.2f} {bg:7.2f} {s:5.2f} {bw * 1000:8.0f}  {rng}")
-        if not win:
-            print("no match found"); continue
-        ab, bg, s, bw, lo, hi = win
-        d = describe(ab, bg, f0)
-        (r80,) = d["rows"]
-        print(f"BEST: A-B {ab:.2f} ft, ladder B-G {bg:.2f} ft, sloper A-E {d['ae']:.2f} ft; "
-              f"span {d['span']:.1f} ft, feed {d['feed']:.1f} ft, wire {d['wire']:.0f} ft")
-        print(f"  {f0} MHz: Z {d['z'].real:.1f}{d['z'].imag:+.1f}j SWR {s:.2f}, "
-              f"2:1 {bw * 1000:.0f} kHz ({lo:.3f}-{hi:.3f}), peak {r80.peak_dbi:.2f} dBi "
-              f"@ {r80.takeoff_deg:.0f}°")
+        t = time.time()
+        r = differential_evolution(score, bounds, args=(f0,), maxiter=a.maxiter, popsize=12,
+                                   tol=1e-3, seed=1, polish=False, workers=-1,
+                                   updating="deferred", init="sobol")
+        x = r.x
+        print(f"\n=== {f0} MHz, top <= {H:g} ft: score {r.fun:.2f} after {r.nfev} runs "
+              f"({time.time() - t:.0f} s) ===")
+        fine = report(x, f0)
+        show("best", fine)
+        coarse = report(x, f0, OPT_FTOP)
+        print(f"      search segmentation gave Z {coarse['z'].real:.1f}{coarse['z'].imag:+.1f}j "
+              f"SWR {coarse['swr']:.2f}, 30° {coarse['g30']:.2f} dBi (convergence check)")
+        issues = segcheck.check(fine["m"], f0 - 0.3, f0 + 0.3)
+        print(f"      segmentation: {'clean' if not issues else issues[0]}")
         if a.save:
-            m = model(ab, bg, f0)
-            m.title = f"Super Mini-Loop {f0:.3f} MHz"
+            m = fine["m"]
+            m.title = f"Super Mini-Loop {f0:.3f} MHz {H:g}ft"
             m.swr_start, m.swr_stop, m.swr_steps = round(f0 - 0.15, 3), round(f0 + 0.15, 3), 31
-            out = ROOT / "antenna models" / f"Super Mini-Loop {f0:.3f} MHz model 1.ez"
+            out = ROOT / "antenna models" / f"Super Mini-Loop {f0:.3f} MHz {H:g} ft {a.label}.ez"
             ezfile.write(m, str(out))
-            print(f"  saved {out.name}")
+            print(f"      saved {out.name}")
+        print("      x =", [round(v, 3) for v in x], flush=True)
 
 
 if __name__ == "__main__":

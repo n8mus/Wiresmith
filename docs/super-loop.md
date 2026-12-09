@@ -85,3 +85,25 @@ Files: `antenna models/Super Mini-Loop <f> MHz model 1.ez` (model frequency
 and SWR sweep ±150 kHz already set, Z0 200 Ω). Gaps scale too (4.1–4.5″).
 Free reshaping (top and ladder varied independently) can reach SWR ~1.0 —
 e.g. 3.921 MHz with A–B 52.0 ft / ladder 28.3 ft — a candidate "model 2".
+
+## 60 ft height limit — optimized "model 2" files (2026-12-08)
+The site caps the top at 60 ft. Just lowering model 1 to 60 ft gave (3.921):
+SWR 1.41, 2:1 213 kHz, 6.34 dBi straight up, 3.28 dBi at 30°.
+
+`tools/optimize_superloop.py` (differential evolution, ~3900 engine runs per
+frequency) frees top height (<= 60), top half A–B (<= 75 ft), ladder B–G and
+the feed drop (slopers follow); feed >= 1 ft under G–H and >= 8 ft up.
+Objective: gain at 30° + 0.3 × peak gain − 4 × (worst SWR at ±100 kHz − 1)
+− 20 × (SWR at target over 1.15). Rounded to 0.1 ft and re-measured:
+
+| target | top | A–B, C–D | ladder B–G | slopers A–E | span | feed | SWR | 2:1 | peak (90°) | @30° | @20° |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3.921 | 60 | 57.0 | 18.1 | 60.18 | 114.3 | 40.7 | 1.14 | 303 kHz | 6.39 | 3.62 | 0.97 |
+| 3.853 | 60 | 58.3 | 17.3 | 61.41 | 116.9 | 40.7 | 1.14 | 297 kHz | 6.42 | 3.56 | 0.90 |
+| 3.525 | 60 | 64.9 | 15.8 | 67.19 | 130.1 | 42.6 | 1.15 | 263 kHz | 6.57 | 3.31 | 0.58 |
+
+The optimizer always took the full 60 ft. It trades ladder for top: a
+longer, flatter loop with a short ladder and the feed ~41 ft up. At 0.23 λ
+the pattern is NVIS (peak overhead) whatever the shape; the shape buys
+~40 % more 2:1 bandwidth and ~0.3 dB at 30°, with R ≈ 228 Ω — a near-ideal
+4:1 balun load. Files: `Super Mini-Loop <f> MHz 60 ft model 2.ez`.
