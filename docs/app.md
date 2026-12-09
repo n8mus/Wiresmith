@@ -74,7 +74,13 @@ edit it) plus action buttons.
   ideal transformers (per-port Z0; negative P2 reverses polarity), and R+jX
   L networks (series branch port1→port2, shunt across port 2; RLC-type
   networks in a file are preserved untouched).
-- **Edit menu** — frequency and **Ground…**: type (free space / perfect /
+- **Edit menu** — **Frequency…** with EZNEC's *Rescale* box (every wire
+  end about the origin, non-gauge diameters and physical line lengths ×
+  f_old/f_new; the SWR sweep range moves along), **Scale Wires…** (a factor
+  or percentage on chosen wires, along chosen axes, about a chosen centre —
+  "Centre on the antenna's highest point" keeps a mast-hung top in place —
+  optionally diameters and line lengths; loose ends are reported;
+  `wiresmith/scale.py`), and **Ground…**: type (free space / perfect /
   real high-accuracy / real MININEC) plus conductivity and dielectric
   constant, with the usual soil presets (salt water … extremely poor;
   average = 0.005 S/m, εr 13). The summary row names the soil.

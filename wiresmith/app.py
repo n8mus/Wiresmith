@@ -14,7 +14,7 @@ import sys
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import engine, ezfile, segcheck, shapes, units
+from . import engine, ezfile, scale, segcheck, shapes, units
 
 
 # --------------------------------------------------------------------------- #
@@ -1064,6 +1064,121 @@ class LNetsEditor(_NetEditorBase):
         self.model.lnets = keep
 
 
+class FrequencyDialog(QtWidgets.QDialog):
+    """Frequency, with EZNEC's Rescale box."""
+
+    def __init__(self, model: ezfile.Model, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Frequency")
+        self.f0 = model.freq_mhz
+        form = QtWidgets.QFormLayout(self)
+        self.f = QtWidgets.QDoubleSpinBox(); self.f.setDecimals(4)
+        self.f.setRange(0.001, 1e5); self.f.setValue(model.freq_mhz); self.f.setSuffix(" MHz")
+        self.f.lineEdit().selectAll()
+        form.addRow("Frequency:", self.f)
+        self.rescale = QtWidgets.QCheckBox("Rescale the antenna to the new frequency")
+        form.addRow(self.rescale)
+        self.info = QtWidgets.QLabel(); self.info.setWordWrap(True)
+        self.info.setStyleSheet("color:#666")
+        form.addRow(self.info)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
+        form.addRow(bb)
+        self.f.valueChanged.connect(self._update); self.rescale.toggled.connect(self._update)
+        self._update()
+
+    def _update(self):
+        if not self.rescale.isChecked():
+            self.info.setText("Only the analysis frequency changes.")
+            return
+        k = self.f0 / self.f.value()
+        self.info.setText(
+            f"Every wire end (about the origin, so heights too), diameters not given "
+            f"as a gauge, and physical line lengths × {k:.5f} ({(k - 1) * 100:+.2f} %). "
+            "The SWR sweep range moves with the frequency. To keep the antenna's "
+            "height, use Edit ▸ Scale Wires with a centre point instead.")
+
+    def values(self) -> tuple[float, bool]:
+        return self.f.value(), self.rescale.isChecked()
+
+
+class ScaleWiresDialog(QtWidgets.QDialog):
+    """EZNEC's Scale Wires: factor, wires, axes, centre, diameters (+ lines)."""
+
+    def __init__(self, model: ezfile.Model, parent=None):
+        super().__init__(parent)
+        self.model = model
+        self.setWindowTitle("Scale Wires")
+        u, f = model.units, model.freq_mhz
+        un = units.NAMES.get(u, "m")
+        form = QtWidgets.QFormLayout(self)
+        self.factor = QtWidgets.QLineEdit("1.0")
+        form.addRow("Scale factor (or %, e.g. 105%):", self.factor)
+        self.wires = QtWidgets.QLineEdit("all")
+        form.addRow("Wires (e.g. all, 1-4, 7):", self.wires)
+        row = QtWidgets.QHBoxLayout()
+        self.ax = [QtWidgets.QCheckBox(a) for a in "XYZ"]
+        for c in self.ax:
+            c.setChecked(True); row.addWidget(c)
+        row.addStretch()
+        form.addRow("Axes:", row)
+        crow = QtWidgets.QHBoxLayout()
+        self.center = [QtWidgets.QLineEdit("0") for _ in range(3)]
+        for a, e in zip("XYZ", self.center):
+            crow.addWidget(QtWidgets.QLabel(a)); crow.addWidget(e)
+        form.addRow(f"Scale centre ({un}):", crow)
+        top = QtWidgets.QPushButton("Centre on the antenna's highest point")
+        top.clicked.connect(self._centre_top)
+        form.addRow(top)
+        self.dia = QtWidgets.QCheckBox("Scale wire diameters (not gauge wires)")
+        form.addRow(self.dia)
+        self.tl = QtWidgets.QCheckBox("Scale transmission line lengths too")
+        self.tl.setChecked(bool(model.tlines))
+        form.addRow(self.tl)
+        note = QtWidgets.QLabel("Scaling only some wires can disconnect them from the "
+                                "rest; the status bar reports loose ends afterwards.")
+        note.setWordWrap(True); note.setStyleSheet("color:#666")
+        form.addRow(note)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok); bb.rejected.connect(self.reject)
+        form.addRow(bb)
+
+    def _centre_top(self):
+        m = self.model
+        ws = [w for i, w in enumerate(m.wires, 1) if i != m.virtual_wire]
+        zt = max(max(w.end1[2], w.end2[2]) for w in ws)
+        pts = [e for w in ws for e in (w.end1, w.end2) if abs(e[2] - zt) < 1e-6]
+        cx = (min(p[0] for p in pts) + max(p[0] for p in pts)) / 2
+        cy = (min(p[1] for p in pts) + max(p[1] for p in pts)) / 2
+        u, f = m.units, m.freq_mhz
+        for e, v in zip(self.center, (cx, cy, zt)):
+            e.setText(f"{units.m_to_disp(v, u, f):.6g}")
+
+    def params(self):
+        t = self.factor.text().strip()
+        k = float(t[:-1]) / 100.0 if t.endswith("%") else float(t)
+        wires = scale.parse_wire_list(self.wires.text(), len(self.model.wires))
+        u, f = self.model.units, self.model.freq_mhz
+        c = [units.disp_to_m(float(e.text()), u, f) for e in self.center]
+        return k, wires, [a.isChecked() for a in self.ax], c
+
+    def _ok(self):
+        try:
+            k, *_r = self.params()
+            if k <= 0:
+                raise ValueError("the scale factor must be positive")
+        except ValueError as e:
+            QtWidgets.QMessageBox.warning(self, "Scale Wires", str(e)); return
+        self.accept()
+
+    def apply(self) -> tuple[int, int]:
+        k, wires, axes, c = self.params()
+        before = scale.disconnected_ends(self.model)
+        n = scale.scale_wires(self.model, k, wires, axes, c, self.dia.isChecked(),
+                              self.tl.isChecked())
+        return len(n), max(0, scale.disconnected_ends(self.model) - before)
+
+
 class GroundEditor(QtWidgets.QDialog):
     """Ground type plus the real ground's conductivity and dielectric constant."""
 
@@ -1814,6 +1929,7 @@ class ControlCenter(QtWidgets.QMainWindow):
         em.addAction("Transformers…", self.edit_xfmrs)
         em.addAction("L Networks…", self.edit_lnets)
         em.addAction("Frequency…", self.edit_freq)
+        em.addAction("Scale Wires…", self.scale_wires)
         em.addAction("Ground…", self.edit_ground)
         em.addAction("Antenna Height…", self.edit_height)
         em.addAction("Wire Loss…", self.edit_wireloss)
@@ -2095,10 +2211,27 @@ class ControlCenter(QtWidgets.QMainWindow):
         w = AntennaView(self.model); w.show(); self._plots.append(w)
 
     def edit_freq(self):
-        v, ok = QtWidgets.QInputDialog.getDouble(self, "Frequency", "Frequency (MHz):",
-                                                 self.model.freq_mhz, 0.001, 1e5, 4)
-        if ok:
-            self.model.freq_mhz = v; self._mark_dirty()
+        d = FrequencyDialog(self.model, self)
+        if d.exec() != QtWidgets.QDialog.Accepted:
+            return
+        f_new, rescale = d.values()
+        if rescale and f_new != self.model.freq_mhz:
+            k = scale.rescale_to(self.model, f_new)
+            self.status.showMessage(f"Rescaled the antenna by {k:.5f} "
+                                    f"({(k - 1) * 100:+.2f} %) for {f_new:g} MHz", 8000)
+        else:
+            self.model.freq_mhz = f_new
+        self._mark_dirty()
+
+    def scale_wires(self):
+        d = ScaleWiresDialog(self.model, self)
+        if d.exec() == QtWidgets.QDialog.Accepted:
+            n, gaps = d.apply()
+            self._mark_dirty()
+            msg = f"Scaled {n} wire(s)."
+            if gaps:
+                msg += f" {gaps} wire end(s) now touch nothing — check connections."
+            self.status.showMessage(msg, 8000)
 
     def edit_ground(self):
         dlg = GroundEditor(self.model, self)
