@@ -136,7 +136,6 @@ def main():
     ap.add_argument("--min-feed", type=float, default=8.0)
     ap.add_argument("--maxiter", type=int, default=40)
     ap.add_argument("--save", action="store_true")
-    ap.add_argument("--label", default="model 2")
     a = ap.parse_args()
     CFG.update(max_height=a.max_height, max_ab=a.max_ab, min_feed=a.min_feed)
     H = a.max_height
@@ -158,9 +157,9 @@ def main():
         print(f"      segmentation: {'clean' if not issues else issues[0]}")
         if a.save:
             m = fine["m"]
-            m.title = f"Super Mini-Loop {f0:.3f} MHz {H:g}ft"
+            m.title = f"Super Loop {H:g}ft opt {f0:.3f}"  # .EZ titles hold 30 chars
             m.swr_start, m.swr_stop, m.swr_steps = round(f0 - 0.15, 3), round(f0 + 0.15, 3), 31
-            out = ROOT / "antenna models" / f"Super Mini-Loop {f0:.3f} MHz {H:g} ft {a.label}.ez"
+            out = ROOT / "antenna models" / f"Super Mini-Loop - {H:g}ft top, optimized for {f0:.3f} MHz.ez"
             ezfile.write(m, str(out))
             print(f"      saved {out.name}")
         print("      x =", [round(v, 3) for v in x], flush=True)

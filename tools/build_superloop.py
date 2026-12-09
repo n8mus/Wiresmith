@@ -23,7 +23,7 @@ NEC azimuth 90/270). Two ways to model the ladder line:
 
 Usage:  python tools/build_superloop.py [--z0 450] [--vf 0.91] [--spacing 1]
         [--top 80] [--ground average|free|perfect] [--outdir "antenna models"]
-Writes "Super Mini-Loop (wire ladder).ez" and "Super Mini-Loop (TL stub).ez".
+Writes "Super Mini-Loop - published, 80ft top (wire ladder|TL stub).ez".
 """
 
 from __future__ import annotations
@@ -90,7 +90,8 @@ def build(ladder: str = "stub", z0: float = 450.0, vf: float = 0.91,
     bg = BG if bg_ft is None else bg_ft * FT
     ae = AE if ae_ft is None else ae_ft * FT
     p = points(top_ft, spacing_in, ab, bg, ae)
-    m = Model(title=f"Super Mini-Loop ({ladder})", freq_mhz=7.15, units="F")
+    m = Model(title=f"Super Loop published {'TL stub' if ladder == 'stub' else 'wire ldr'}",
+              freq_mhz=7.15, units="F")
     # wire 1 = the feed gap E-F (one segment, source in it)
     if ladder == "wire":
         seq = [("E", "F"), ("E", "A"), ("A", "B"), ("B", "G"), ("G", "H"),
@@ -143,7 +144,7 @@ def main():
     print(f"feed E-F at {p['E'][2] / FT:.2f} ft, shorted end G-H at {p['G'][2] / FT:.2f} ft")
     for kind, name in (("wire", "wire ladder"), ("stub", "TL stub")):
         m = build(kind, a.z0, a.vf, a.spacing, a.top, a.ground, not a.no_taper)
-        path = pathlib.Path(a.outdir) / f"Super Mini-Loop ({name}).ez"
+        path = pathlib.Path(a.outdir) / f"Super Mini-Loop - published, 80ft top ({name}).ez"
         ezfile.write(m, str(path))
         print(f"\n{path.name}: {len(m.wires)} wires, "
               f"{sum(w.segments for w in m.wires)} segments")

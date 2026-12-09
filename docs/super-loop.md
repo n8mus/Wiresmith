@@ -2,11 +2,20 @@
 
 Source: the dimensions WD4ERM posted (kept on N8EM's QRZ page). Builder:
 `tools/build_superloop.py`; models in `antenna models/`:
-- `Super Mini-Loop (TL stub).ez` — ladder line as a shorted transmission-line
+- `Super Mini-Loop - published, 80ft top (TL stub).ez` — ladder line as a shorted transmission-line
   stub (450 Ω, VF 0.91) across the B–C insulator gap. **The primary model.**
-- `Super Mini-Loop (wire ladder).ez` — ladder line as two #18 wires 4″
+- `Super Mini-Loop - published, 80ft top (wire ladder).ez` — ladder line as two #18 wires 4″
   apart, shorted at G–H. Shows any radiation from the line, but bare wire has
   VF 1, so the line is electrically ~9% short, and 4″ spacing is ~630 Ω.
+
+
+## Files in `antenna models/`
+| file | what it is |
+|---|---|
+| `Super Mini-Loop - published, 80ft top (TL stub).ez` | WD4ERM's published dimensions, ladder as a shorted 450 Ω stub (the reference model) |
+| `Super Mini-Loop - published, 80ft top (wire ladder).ez` | same, ladder modelled as two real wires |
+| `Super Mini-Loop - 80ft top, scaled for <f> MHz.ez` | published shape scaled to resonate at 3.921 / 3.853 / 3.525 |
+| `Super Mini-Loop - 60ft top, optimized for <f> MHz.ez` | reshaped under the site's 60 ft limit — **3.853 is the operator's pick** |
 
 ## Geometry (one continuous #12 copper wire E-A-B-G-H-C-D-F)
 | piece | length | notes |
@@ -67,7 +76,7 @@ elevation cuts store zenith angles (+90 = horizon).
 - Not modelled: the 4:1 balun's own loss/mismatch, coax loss, common-mode
   current on the coax.
 
-## 80 m versions, scaled (2026-12-08) — "model 1" files
+## 80 m versions, scaled (2026-12-08) — "80ft top, scaled" files
 The published size has its lowest SWR (1.10) at 3.990 MHz. To move it down,
 `tools/scale_superloop.py` scales the whole antenna with Scale Wires in X and
 Z about the middle of the top wire (top stays at 80 ft), ladder stub length
@@ -81,13 +90,13 @@ afterwards.
 | 3.853 | +3.43 % | 51.46 ft | 30.86 ft | 61.02 ft | 103.3 ft | 47.2 ft | 1.11 | 3.725–3.995 |
 | 3.525 | +12.89 % | 56.16 ft | 33.68 ft | 66.60 ft | 112.7 ft | 44.2 ft | 1.18 | 3.415–3.647 |
 
-Files: `antenna models/Super Mini-Loop <f> MHz model 1.ez` (model frequency
+Files: `antenna models/Super Mini-Loop - 80ft top, scaled for <f> MHz.ez` (model frequency
 and SWR sweep ±150 kHz already set, Z0 200 Ω). Gaps scale too (4.1–4.5″).
 Free reshaping (top and ladder varied independently) can reach SWR ~1.0 —
-e.g. 3.921 MHz with A–B 52.0 ft / ladder 28.3 ft — a candidate "model 2".
+e.g. 3.921 MHz with A–B 52.0 ft / ladder 28.3 ft — what the 60 ft search below does.
 
-## 60 ft height limit — optimized "model 2" files (2026-12-08)
-The site caps the top at 60 ft. Just lowering model 1 to 60 ft gave (3.921):
+## 60 ft height limit — "60ft top, optimized" files (2026-12-08)
+The site caps the top at 60 ft. Just lowering the 80ft scaled version to 60 ft gave (3.921):
 SWR 1.41, 2:1 213 kHz, 6.34 dBi straight up, 3.28 dBi at 30°.
 
 `tools/optimize_superloop.py` (differential evolution, ~3900 engine runs per
@@ -106,4 +115,22 @@ The optimizer always took the full 60 ft. It trades ladder for top: a
 longer, flatter loop with a short ladder and the feed ~41 ft up. At 0.23 λ
 the pattern is NVIS (peak overhead) whatever the shape; the shape buys
 ~40 % more 2:1 bandwidth and ~0.3 dB at 30°, with R ≈ 228 Ω — a near-ideal
-4:1 balun load. Files: `Super Mini-Loop <f> MHz 60 ft model 2.ez`.
+4:1 balun load. Files: `Super Mini-Loop - 60ft top, optimized for <f> MHz.ez`.
+
+### Other bands — the 3.853 MHz 60 ft version (operator's pick)
+SWR re 200 Ω (= 50 Ω coax after the 4:1 balun), across each band; modelled
+with segmentation fine enough for 10 m.
+
+| band | SWR across band | Z mid-band | peak | verdict |
+|---|---|---|---|---|
+| 160 m | 540–770 | 213+j5500 | — | no |
+| 80 m 3.5–3.8 | 1.3–5.6 (2:1 from 3.71) | 188−j255 @ 3.6 | 6.4 dBi overhead | tuner below 3.71 |
+| 75 m 3.8–4.0 | 1.16–1.95 | 239+j45 | 6.4 dBi overhead | no tuner |
+| 60 m | 19–20 | 3007+j1684 | 6.3 dBi @ 52° | no |
+| 40 m | 91–131 | 13−j556 | −0.1 dBi | no (lost at 60 ft) |
+| 30 m | 7.3–7.9 | 446−j671 | 10.7 dBi @ 24° | tuner |
+| 20 m | 2.2–3.0 | 480−j22 | 9.1 dBi @ 17° | easy tuner match |
+| 17 m | 17–21 | 184+j789 | 7.7 dBi @ 34° | marginal |
+| 15 m | 2.1–3.5 | 501+j89 | 10.1 dBi @ 11° | easy tuner match |
+| 12 m | 2.8–3.0 | 72−j3 | 9.0 dBi @ 26° | easy tuner match |
+| 10 m | 2.1 (28.0–28.5) to 6.8 (29.7) | 409−j87 | 9.7 dBi @ 9° | low end |

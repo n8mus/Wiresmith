@@ -5,7 +5,7 @@ published proportions. A 1-D search on the factor finds the lowest SWR
 (re 200 ohm: 4:1 balun into 50 ohm coax) at the target frequency.
 
 Usage: python tools/scale_superloop.py 3.921 3.853 3.525 [--save]
-Saves "Super Mini-Loop <f> MHz model 1.ez" in antenna models/.
+Saves "Super Mini-Loop - 80ft top, scaled for <f> MHz.ez" in antenna models/.
 """
 
 from __future__ import annotations
@@ -102,9 +102,9 @@ def main():
         print(f"  peak {row.peak_dbi:.2f} dBi @ {row.takeoff_deg:.0f}° elevation")
         print(f"  segmentation check: {'clean' if not issues else '; '.join(map(str, issues))}")
         if a.save:
-            m.title = f"Super Mini-Loop {f0:.3f} MHz"
+            m.title = f"Super Loop 80ft scaled {f0:.3f}"  # .EZ titles hold 30 chars
             m.swr_start, m.swr_stop, m.swr_steps = round(f0 - 0.15, 3), round(f0 + 0.15, 3), 31
-            out = ROOT / "antenna models" / f"Super Mini-Loop {f0:.3f} MHz model 1.ez"
+            out = ROOT / "antenna models" / f"Super Mini-Loop - 80ft top, scaled for {f0:.3f} MHz.ez"
             ezfile.write(m, str(out))
             print(f"  saved {out.name}")
 
