@@ -53,8 +53,11 @@ EZNEC's export: RMS→peak ×√2 on EX; current sources via the gyrator NT
 (Y11=Y22=0, Y12=j1) on a distant 3-seg wire; MININEC ground = our GN 3;
 loads evaluated to LD 4 at the deck frequency (parallel-connected = shunt NT);
 lossless lines = native TL (length/VF, negative Z0 = crossed); lossy lines =
-computed NT from `wiresmith.network`. v1 limitations raise NotImplementedError:
-split sources, TL stubs, Laplace loads, second medium.
+computed NT from `wiresmith.network`; stubs (wire −1/−2) = a one-port NT
+self-loop carrying the stub's input admittance (series with the wire alone,
+parallel with a source on the same segment — `tests/test_stub.py`). v1
+limitations raise NotImplementedError: split sources, Laplace loads, second
+medium.
 
 ## Validation highlights (tests/test_ezfile.py)
 - 28/28 corpus files parse; Dipole1/Vert1/DipTL1 field-level spot checks.

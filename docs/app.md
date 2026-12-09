@@ -55,6 +55,17 @@ edit it) plus action buttons.
   reference lines, and a marker at the model frequency. **Settings…** changes
   the range; **Clear history** drops the old traces. Edit ▸ SWR Sweep Setup
   reaches the same dialog.
+- **SWR views** — the sweep window's *Show* box switches between SWR,
+  **R & X**, **|Z| & phase** and a **Smith chart** normalised to the sweep's
+  reference Z0 (2:1 and 3:1 circles dashed, start green, stop red). Hover any
+  view for the nearest point's frequency, R ± jX, |Z|∠, and SWR. The choice
+  is remembered.
+- **Bands** — multi-band summary (`engine.band_summary`): tick bands (US
+  ham bands, each with its own analysis frequency), set the SWR reference Z0
+  and a "low angle"; one engine run per band gives R, X, SWR, best SWR across
+  the band (11-point sweep), peak gain, takeoff angle (1° steps), its azimuth
+  (5° steps) and the gain at the low angle toward that azimuth. *Copy table*
+  puts it on the clipboard as tab-separated text.
 - **Currents** — per-segment current magnitude (mA, RMS) and phase.
 - **Wires / Sources / Loads** — editable tables in the model's display units.
 - **Trans Lines / Networks** — table editors for transmission lines
@@ -63,8 +74,17 @@ edit it) plus action buttons.
   ideal transformers (per-port Z0; negative P2 reverses polarity), and R+jX
   L networks (series branch port1→port2, shunt across port 2; RLC-type
   networks in a file are preserved untouched).
-- **Edit menu** — frequency and ground type (free space / perfect / real
-  high-accuracy / real MININEC). **Antenna Height…** shifts the whole
+- **Edit menu** — frequency and **Ground…**: type (free space / perfect /
+  real high-accuracy / real MININEC) plus conductivity and dielectric
+  constant, with the usual soil presets (salt water … extremely poor;
+  average = 0.005 S/m, εr 13). The summary row names the soil.
+  **Segmentation Check…** lists EZNEC's rules (`wiresmith/segcheck.py`):
+  segments under 0.001 λ at the lowest frequency, over 0.1 λ at the highest,
+  shorter than 4× the radius, and a source/load/network port whose adjacent
+  segment differs in length by more than 1.5×. **Taper Segments at Ports**
+  fixes the last one the way EZNEC's length tapering does: the neighbouring
+  wire is split so its segments start at the port's length and grow by 1.5×,
+  and every source/load/network reference is renumbered. **Antenna Height…** shifts the whole
   antenna vertically (sets the height of its lowest point, in display
   units) — distant virtual-segment wires are left untouched
   (`Model.raise_to`). Switching a free-space model to a ground type
@@ -106,9 +126,17 @@ vertical (base at Z = 0, extending upward) is *not* flagged. If NEC still
 rejects a model, its actual diagnostic (e.g. "SEGMENT 1 LIES IN GROUND PLANE")
 is shown via `engine.EngineError`, instead of a silent failure.
 
+- **Create menu** — **Loop…** (square, rectangle, triangle or regular
+  polygon; horizontal or vertical in X–Z / Y–Z; by perimeter or width ×
+  depth; height of the lowest wire; fed at the middle of a chosen side) and
+  **Wire Path…** (paste X Y Z points, one per line, in display units; each
+  pair becomes a wire, optionally closed). Both segment at N per wavelength
+  at the highest frequency of use (default 40), give a fed wire an odd count,
+  and either replace the model's wires or append. Library: `wiresmith/shapes.py`.
+
 ## Not yet in the GUI
 Near field, frequency-sweep pattern overlays, stepped-diameter correction
-toggle, and σ/εr ground-constant editing. The engine/file layers already
+toggle. The engine/file layers already
 cover these — see PROJECT_OUTLINE.md phases 4–5.
 
 ## Desktop integration

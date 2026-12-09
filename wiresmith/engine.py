@@ -279,3 +279,72 @@ def swr_sweep(model: Model, f_start: float, f_stop: float, steps: int,
         z = impedance_at(model, f)
         out.append((f, z, swr(z, z0)))
     return out
+
+
+# --------------------------------------------------------------------------- #
+#  Multi-band summary
+# --------------------------------------------------------------------------- #
+# (name, low, high, default analysis MHz) — US amateur bands
+HAM_BANDS = [
+    ("160 m", 1.8, 2.0, 1.85), ("80 m", 3.5, 3.8, 3.6), ("75 m", 3.8, 4.0, 3.9),
+    ("60 m", 5.3305, 5.4065, 5.3685), ("40 m", 7.0, 7.3, 7.15),
+    ("30 m", 10.1, 10.15, 10.125), ("20 m", 14.0, 14.35, 14.175),
+    ("17 m", 18.068, 18.168, 18.118), ("15 m", 21.0, 21.45, 21.225),
+    ("12 m", 24.89, 24.99, 24.94), ("10 m", 28.0, 29.7, 28.5),
+    ("6 m", 50.0, 54.0, 50.125),
+]
+
+
+@dataclass
+class BandRow:
+    name: str
+    freq_mhz: float
+    impedance: complex
+    swr: float
+    peak_dbi: float
+    peak_azimuth: float          # degrees, NEC phi (0 = +X, CCW)
+    takeoff_deg: float           # elevation of the maximum (90 = zenith)
+    gain_at_low: float           # dBi at `low_angle` in the peak's azimuth
+    low_angle: float
+    min_swr: float | None = None         # over the band edges' sweep, if asked
+    min_swr_mhz: float | None = None
+
+
+def band_summary(model: Model, bands: list[tuple[str, float]], z0: float = 50.0,
+                 low_angle: float = 15.0, edges: dict | None = None,
+                 edge_steps: int = 11) -> list[BandRow]:
+    """Per band: feed Z and SWR (re `z0`), peak gain, its azimuth and takeoff
+    angle, and the gain at `low_angle` elevation toward the peak's azimuth.
+
+    One engine run per band: a hemisphere (sphere in free space) at 1 deg in
+    elevation and 5 deg in azimuth. `edges` maps band name -> (lo, hi) MHz to
+    also report the minimum SWR across that range (`edge_steps` points)."""
+    import copy
+    rows = []
+    free = model.ground == "F"
+    th_max = 180.0 if free else 90.0
+    nth = int(th_max) + 1
+    for name, f in bands:
+        m = copy.deepcopy(model)
+        m.freq_mhz = f
+        rp = f"RP 0 {nth} 73 1000 0 0 1 5"
+        text = _run_deck(necdeck.generate(m, rp_card=rp))
+        zs = source_impedances(m, text)
+        z = zs[0] if zs else complex("nan")
+        pts = necout.parse_far_field(text)
+        if not pts:
+            raise RuntimeError(f"engine returned no far-field data at {f} MHz")
+        best = max(pts[0], key=lambda p: p.total_db)
+        az = best.phi % 360.0
+        want_th = 90.0 - low_angle
+        low = [p.total_db for p in pts[0]
+               if abs(p.theta - want_th) < 0.01 and abs(((p.phi - best.phi) + 180) % 360 - 180) < 0.01]
+        row = BandRow(name, f, z, swr(z, z0), best.total_db, az, 90.0 - best.theta,
+                      low[0] if low else float("nan"), low_angle)
+        if edges and name in edges:
+            lo, hi = edges[name]
+            sw = swr_sweep(model, lo, hi, edge_steps, z0)
+            fbest, _z, sbest = min(sw, key=lambda t: t[2])
+            row.min_swr, row.min_swr_mhz = sbest, fbest
+        rows.append(row)
+    return rows

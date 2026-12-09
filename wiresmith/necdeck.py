@@ -14,8 +14,13 @@ export of 20m5elya.ez:
   length; negative Z0 = crossed/reversed, NEC's own convention); lossy lines
   become computed NT cards (network.TransmissionLine).
 
-Limitations (v1, flagged with NotImplementedError): split sources, stub
-transmission lines, Laplace loads, two ground media (medium 1 is used).
+- Stub lines (one end shorted/open) become a one-port NT self-loop carrying
+  the stub's input admittance — in series with the wire when alone on the
+  segment, in parallel with a source or other network there (EZNEC's rule:
+  a line is in parallel with every insertion object but a series load).
+
+Limitations (v1, flagged with NotImplementedError): split sources, Laplace
+loads, two ground media (medium 1 is used).
 """
 
 from __future__ import annotations
@@ -24,7 +29,8 @@ import math
 
 from .convention import rms_to_peak
 from .ezfile import Model, _seg_for_pct
-from .network import Branch, LNetwork, TransmissionLine, Transformer, shunt_load
+from .network import (Branch, LNetwork, NTCard, TransmissionLine, Transformer,
+                      shunt_load)
 
 AWG_BASE_M = 0.005 * 0.0254  # AWG 36 reference diameter in inches -> m formula
 
@@ -98,7 +104,8 @@ def generate(m: Model, rp_card: str = "RP 0 1 361 1000 90 0 0 1") -> str:
     lam = 299.8 / m.freq_mhz
     for t in m.tlines:
         if t.wnr1 < 0 or t.wnr2 < 0:
-            raise NotImplementedError("stub transmission lines not yet supported")
+            post.append(_stub_card(m, t))
+            continue
         s1 = _seg_for_pct(t.pct1, m.wires[t.wnr1 - 1].segments)
         s2 = _seg_for_pct(t.pct2, m.wires[t.wnr2 - 1].segments)
         if t.length_m is not None:
@@ -159,6 +166,31 @@ def generate(m: Model, rp_card: str = "RP 0 1 361 1000 90 0 0 1") -> str:
     lines.append(rp_card)
     lines.append("EN")
     return "\n".join(lines) + "\n"
+
+
+def _stub_card(m: Model, t) -> str:
+    """A shorted (-1) or open (-2) stub as a self-loop NT on its one real end."""
+    if t.wnr1 < 0 and t.wnr2 < 0:
+        raise ValueError("transmission line has no wire end (both ends are stubs)")
+    if t.wnr1 < 0:
+        wn, pct, end = t.wnr2, t.pct2, t.wnr1
+    else:
+        wn, pct, end = t.wnr1, t.pct1, t.wnr2
+    if t.length_m is not None:
+        phys = t.length_m
+    elif t.length_deg is not None:
+        phys = t.length_deg / 360.0 * (299.8 / m.freq_mhz) * t.vf
+    else:
+        raise ValueError("a stub's length can't be 'actual distance'")
+    nt = TransmissionLine(z0=t.z0, length_m=phys, velocity_factor=t.vf,
+                          loss_db_per_m=t.loss_db_per_m,
+                          loss_freq_mhz=t.loss_freq_mhz).yparams(m.freq_mhz)
+    if end == -1:                       # shorted: V2 = 0 -> Yin = Y11
+        yin = nt.y11
+    else:                               # open: I2 = 0 -> Yin = Y11 - Y12^2/Y22
+        yin = nt.y11 - nt.y12 * nt.y12 / nt.y22
+    seg = _seg_for_pct(pct, m.wires[wn - 1].segments)
+    return NTCard(yin, 0j, 0j).card(wn, seg, wn, seg)
 
 
 def _distance(m: Model, w1: int, pct1: float, w2: int, pct2: float) -> float:

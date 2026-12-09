@@ -14,7 +14,7 @@ import sys
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import engine, ezfile, units
+from . import engine, ezfile, segcheck, shapes, units
 
 
 # --------------------------------------------------------------------------- #
@@ -339,17 +339,23 @@ class SweepDialog(QtWidgets.QDialog):
 
 
 class SwrPlot(QtWidgets.QWidget):
-    """SWR vs frequency with in-place re-run and a kept previous trace, so the
-    effect of an antenna adjustment is visible immediately."""
+    """Frequency sweep with in-place re-run and kept previous traces, so the
+    effect of an antenna adjustment is visible immediately.
+
+    Views: SWR, R & X, |Z| & phase, and a Smith chart normalised to the
+    sweep's reference Z0. Hover any view for the nearest point's readout."""
 
     MAX_HISTORY = 3
+    VIEWS = ["SWR", "R & X", "|Z| & phase", "Smith chart"]
 
     def __init__(self, owner: "ControlCenter"):
         super().__init__()
         self.owner = owner
-        self.traces: list[tuple[str, list[float], list[float]]] = []
+        # (label, freqs, swr, impedances)
+        self.traces: list[tuple[str, list[float], list[float], list[complex]]] = []
+        self.hover: int | None = None
         self.setWindowTitle("SWR")
-        self.resize(660, 460)
+        self.resize(700, 520)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
         bar = QtWidgets.QHBoxLayout()
@@ -363,18 +369,35 @@ class SwrPlot(QtWidgets.QWidget):
         for b in (self.btn_run, self.btn_set, self.btn_clr):
             bar.addWidget(b)
         bar.addStretch()
+        bar.addWidget(QtWidgets.QLabel("Show:"))
+        self.view = QtWidgets.QComboBox(); self.view.addItems(self.VIEWS)
+        st = QtCore.QSettings("wiresmith", "wiresmith")
+        try:
+            self.view.setCurrentIndex(int(st.value("sweep/view", 0)))
+        except (TypeError, ValueError):
+            pass
+        self.view.currentIndexChanged.connect(self._view_changed)
+        bar.addWidget(self.view)
         lay.addLayout(bar)
         self.lbl = QtWidgets.QLabel("")
         self.lbl.setStyleSheet("color:#204; padding:2px 2px 0 2px;")
         lay.addWidget(self.lbl)
+        self.hover_lbl = QtWidgets.QLabel(" ")
+        self.hover_lbl.setStyleSheet("color:#630; padding:0 2px;")
+        lay.addWidget(self.hover_lbl)
         self.canvas = _SwrCanvas(self)
         lay.addWidget(self.canvas, 1)
         QtGui.QShortcut(QtGui.QKeySequence("F5"), self, self.rerun)
 
+    def _view_changed(self, i):
+        QtCore.QSettings("wiresmith", "wiresmith").setValue("sweep/view", i)
+        self.canvas.update()
+
     # -- data --
-    def add_trace(self, xs, ys, label):
-        self.traces.append((label, xs, ys))
+    def add_trace(self, xs, ys, label, zs=None):
+        self.traces.append((label, xs, ys, list(zs) if zs else []))
         del self.traces[:-self.MAX_HISTORY]
+        self.hover = None
         self._update_label()
         self.canvas.update()
 
@@ -387,7 +410,7 @@ class SwrPlot(QtWidgets.QWidget):
     def _update_label(self):
         if not self.traces:
             self.lbl.setText(""); return
-        _lab, xs, ys = self.traces[-1]
+        _lab, xs, ys, _zs = self.traces[-1]
         i = min(range(len(ys)), key=lambda k: ys[k])
         j = max(range(len(ys)), key=lambda k: ys[k])
         bw = self._bandwidth(xs, ys, 2.0)
@@ -396,6 +419,19 @@ class SwrPlot(QtWidgets.QWidget):
         if bw:
             txt += f"     2:1 bandwidth {(bw[1] - bw[0]) * 1000:.0f} kHz ({bw[0]:.4f}–{bw[1]:.4f})"
         self.lbl.setText(txt)
+
+    def set_hover(self, i: int | None):
+        self.hover = i
+        if i is None or not self.traces or not self.traces[-1][3]:
+            self.hover_lbl.setText(" ")
+        else:
+            _l, xs, ys, zs = self.traces[-1]
+            z = zs[i]
+            ph = math.degrees(math.atan2(z.imag, z.real))
+            self.hover_lbl.setText(
+                f"{xs[i]:.4f} MHz   Z = {z.real:.2f} {'+' if z.imag >= 0 else '−'} "
+                f"j{abs(z.imag):.2f} Ω   |Z| = {abs(z):.2f} Ω ∠ {ph:.1f}°   SWR {ys[i]:.2f}")
+        self.canvas.update()
 
     @staticmethod
     def _bandwidth(xs, ys, limit):
@@ -426,15 +462,53 @@ class SwrPlot(QtWidgets.QWidget):
         data = self.owner.run_sweep()
         if data is None:
             return
-        xs, ys, label = data
-        self.add_trace(xs, ys, label)
+        xs, ys, label, zs = data
+        self.add_trace(xs, ys, label, zs)
+
+
+def _nice_step(span: float, n: int = 6) -> float:
+    raw = span / max(n, 1)
+    if raw <= 0:
+        return 1.0
+    mag = 10 ** math.floor(math.log10(raw))
+    for mult in (1, 2, 2.5, 5, 10):
+        if raw <= mag * mult:
+            return mag * mult
+    return mag * 10
 
 
 class _SwrCanvas(QtWidgets.QWidget):
+    NEW = QtGui.QColor(0, 0, 210)
+    NEW2 = QtGui.QColor(200, 30, 30)
+    OLD = QtGui.QColor(170, 170, 170)
+
     def __init__(self, plot: SwrPlot):
         super().__init__()
         self.plot = plot
-        self.setMinimumHeight(280)
+        self.setMinimumHeight(300)
+        self.setMouseTracking(True)
+        self._xmap = None          # (ml, w, xmin, xmax) for rectangular views
+        self._smith = None         # (cx, cy, r) for the Smith chart
+
+    # -- mouse readout --
+    def mouseMoveEvent(self, e):
+        pl = self.plot
+        if not pl.traces:
+            return
+        _l, xs, _ys, zs = pl.traces[-1]
+        pos = e.position()
+        if pl.view.currentIndex() == 3 and self._smith and zs:
+            cx, cy, r = self._smith
+            pts = [self._gamma_xy(z) for z in zs]
+            i = min(range(len(pts)), key=lambda k: (pts[k][0] - pos.x()) ** 2 + (pts[k][1] - pos.y()) ** 2)
+            pl.set_hover(i)
+        elif self._xmap:
+            ml, w, xmin, xmax = self._xmap
+            f = xmin + (pos.x() - ml) / (w or 1) * (xmax - xmin)
+            pl.set_hover(min(range(len(xs)), key=lambda k: abs(xs[k] - f)))
+
+    def leaveEvent(self, _):
+        self.plot.set_hover(None)
 
     def paintEvent(self, _):
         pl = self.plot
@@ -445,29 +519,79 @@ class _SwrCanvas(QtWidgets.QWidget):
             p.setPen(QtGui.QColor(120, 120, 120))
             p.drawText(self.rect(), QtCore.Qt.AlignCenter, "No sweep yet — press Re-run sweep.")
             return
-        ml, mr, mt, mb = 56, 16, 16, 44
+        v = pl.view.currentIndex()
+        if v != 0 and not pl.traces[-1][3]:
+            p.setPen(QtGui.QColor(120, 120, 120))
+            p.drawText(self.rect(), QtCore.Qt.AlignCenter, "Re-run the sweep to get impedances.")
+            return
+        if v == 3:
+            self._paint_smith(p)
+        else:
+            self._paint_rect(p, v)
+
+    # -- rectangular views --
+    def _paint_rect(self, p, view):
+        pl = self.plot
+        ml, mr, mt, mb = 64, 60 if view == 2 else 16, 16, 44
         w = self.width() - ml - mr
         h = self.height() - mt - mb
-        xmin = min(min(xs) for _l, xs, _y in pl.traces)
-        xmax = max(max(xs) for _l, xs, _y in pl.traces)
-        ymax = max(2.5, min(10.0, max(max(ys) for _l, _x, ys in pl.traces) * 1.1))
-        ymin = 1.0
+        xmin = min(min(xs) for _l, xs, _y, _z in pl.traces)
+        xmax = max(max(xs) for _l, xs, _y, _z in pl.traces)
+        self._xmap = (ml, w, xmin, xmax)
+        self._smith = None
 
-        def X(v): return ml + w * (v - xmin) / ((xmax - xmin) or 1)
-        def Y(v): return mt + h * (1 - (min(v, ymax) - ymin) / (ymax - ymin))
+        def X(val): return ml + w * (val - xmin) / ((xmax - xmin) or 1)
 
-        # grid + SWR reference lines
+        # series per trace: list of (values, colour_new, dashed)
+        if view == 0:
+            ymin = 1.0
+            ymax = max(2.5, min(10.0, max(max(ys) for _l, _x, ys, _z in pl.traces) * 1.1))
+            series = lambda tr: [([min(y, 99.0) for y in tr[2]], self.NEW, False)]
+            ylab = "SWR"
+        elif view == 1:
+            vals = [c for tr in pl.traces for z in tr[3] for c in (z.real, z.imag)]
+            lo, hi = min(vals + [0.0]), max(vals + [0.0])
+            pad = (hi - lo) * 0.06 or 1.0
+            ymin, ymax = lo - pad, hi + pad
+            series = lambda tr: [([z.real for z in tr[3]], self.NEW2, False),
+                                 ([z.imag for z in tr[3]], self.NEW, True)]
+            ylab = "R solid red, X dashed blue (Ω)"
+        else:
+            vals = [abs(z) for tr in pl.traces for z in tr[3]]
+            ymin, ymax = 0.0, max(vals) * 1.08 or 1.0
+            series = lambda tr: [([abs(z) for z in tr[3]], self.NEW2, False)]
+            ylab = "|Z| Ω (red)   phase ° (blue dashed, right axis)"
+
+        def Y(val): return mt + h * (1 - (min(max(val, ymin), ymax) - ymin) / ((ymax - ymin) or 1))
+
         p.setFont(QtGui.QFont("", 8))
-        for val in [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0]:
-            if val > ymax:
-                break
+        if view == 0:
+            ticks = [t for t in (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0) if t <= ymax]
+        else:
+            st = _nice_step(ymax - ymin)
+            t = math.ceil(ymin / st) * st
+            ticks = []
+            while t <= ymax + 1e-9:
+                ticks.append(t); t += st
+        for val in ticks:
             yy = Y(val)
-            special = val in (2.0, 3.0)
+            special = (view == 0 and val in (2.0, 3.0)) or (view == 1 and abs(val) < 1e-9)
             p.setPen(QtGui.QPen(QtGui.QColor(190, 205, 190) if special else QtGui.QColor(232, 232, 232),
                                 1, QtCore.Qt.DashLine if special else QtCore.Qt.SolidLine))
             p.drawLine(QtCore.QPointF(ml, yy), QtCore.QPointF(ml + w, yy))
             p.setPen(QtGui.QColor(90, 90, 90))
-            p.drawText(QtCore.QPointF(8, yy + 4), f"{val:g}")
+            p.drawText(QtCore.QPointF(6, yy + 4), f"{val:g}")
+        if view == 1:   # reference resistance
+            z0 = pl.owner.sweep_z0
+            if ymin <= z0 <= ymax:
+                p.setPen(QtGui.QPen(QtGui.QColor(230, 160, 160), 1, QtCore.Qt.DotLine))
+                p.drawLine(QtCore.QPointF(ml, Y(z0)), QtCore.QPointF(ml + w, Y(z0)))
+                p.drawText(QtCore.QPointF(ml + 4, Y(z0) - 3), f"Z0 {z0:g}")
+        if view == 2:   # phase axis on the right, -90..+90
+            for ph in (-90, -45, 0, 45, 90):
+                yy = mt + h * (1 - (ph + 90) / 180)
+                p.setPen(QtGui.QColor(90, 90, 160))
+                p.drawText(QtCore.QPointF(ml + w + 6, yy + 4), f"{ph}°")
         nx = 6
         for k in range(nx + 1):
             fv = xmin + (xmax - xmin) * k / nx
@@ -480,43 +604,136 @@ class _SwrCanvas(QtWidgets.QWidget):
         p.drawLine(QtCore.QPointF(ml, mt + h), QtCore.QPointF(ml + w, mt + h))
         p.drawLine(QtCore.QPointF(ml, mt), QtCore.QPointF(ml, mt + h))
 
-        # model frequency marker
         f0 = pl.owner.model.freq_mhz
         if xmin <= f0 <= xmax:
             p.setPen(QtGui.QPen(QtGui.QColor(200, 120, 0), 1, QtCore.Qt.DotLine))
             p.drawLine(QtCore.QPointF(X(f0), mt), QtCore.QPointF(X(f0), mt + h))
 
-        # traces: older ones faded, newest bold
         n = len(pl.traces)
-        for idx, (label, xs, ys) in enumerate(pl.traces):
+        for idx, tr in enumerate(pl.traces):
             newest = idx == n - 1
-            colour = QtGui.QColor(0, 0, 210) if newest else QtGui.QColor(170, 170, 170)
-            p.setPen(QtGui.QPen(colour, 2.2 if newest else 1.2))
-            path = QtGui.QPainterPath()
-            for i, (x, y) in enumerate(zip(xs, ys)):
-                pt = QtCore.QPointF(X(x), Y(y))
-                path.moveTo(pt) if i == 0 else path.lineTo(pt)
-            p.drawPath(path)
-            if newest:
+            xs = tr[1]
+            lines = series(tr)
+            if view == 2:
+                ph = [math.degrees(math.atan2(z.imag, z.real)) for z in tr[3]]
+                lines.append(([ymin + (q + 90) / 180 * (ymax - ymin) for q in ph], self.NEW, True))
+            for vals, colour, dashed in lines:
+                pen = QtGui.QPen(colour if newest else self.OLD, 2.2 if newest else 1.2)
+                if dashed:
+                    pen.setStyle(QtCore.Qt.DashLine)
+                p.setPen(pen)
+                path = QtGui.QPainterPath()
+                for i, (x, y) in enumerate(zip(xs, vals)):
+                    pt = QtCore.QPointF(X(x), Y(y))
+                    path.moveTo(pt) if i == 0 else path.lineTo(pt)
+                p.drawPath(path)
+            if newest and view == 0:
+                ys = tr[2]
                 i = min(range(len(ys)), key=lambda k: ys[k])
-                p.setBrush(colour)
+                p.setBrush(self.NEW)
                 p.drawEllipse(QtCore.QPointF(X(xs[i]), Y(ys[i])), 3.5, 3.5)
+                p.setBrush(QtCore.Qt.NoBrush)
+        if pl.hover is not None:
+            xs = pl.traces[-1][1]
+            if 0 <= pl.hover < len(xs):
+                p.setPen(QtGui.QPen(QtGui.QColor(160, 90, 0), 1))
+                xx = X(xs[pl.hover])
+                p.drawLine(QtCore.QPointF(xx, mt), QtCore.QPointF(xx, mt + h))
 
-        # legend
-        p.setFont(QtGui.QFont("", 8))
-        ly = mt + 6
-        for idx, (label, _xs, _ys) in enumerate(pl.traces):
-            newest = idx == n - 1
-            p.setPen(QtGui.QPen(QtGui.QColor(0, 0, 210) if newest else QtGui.QColor(170, 170, 170), 2))
-            p.drawLine(QtCore.QPointF(ml + w - 118, ly), QtCore.QPointF(ml + w - 98, ly))
-            p.setPen(QtGui.QColor(60, 60, 60))
-            p.drawText(QtCore.QPointF(ml + w - 92, ly + 4), label)
-            ly += 14
+        self._legend(p, ml + w - 118, mt + 6)
         p.setPen(QtGui.QColor(0, 0, 0))
         p.setFont(QtGui.QFont("", 9))
         p.drawText(ml, self.height() - 8,
-                   f"Frequency (MHz)      Z0 = {pl.owner.sweep_z0:g} Ω"
-                   f"      (F5 re-runs after you change the antenna)")
+                   f"Frequency (MHz)      Z0 = {pl.owner.sweep_z0:g} Ω      {ylab}")
+
+    def _legend(self, p, x, y):
+        pl = self.plot
+        p.setFont(QtGui.QFont("", 8))
+        n = len(pl.traces)
+        for idx, tr in enumerate(pl.traces):
+            newest = idx == n - 1
+            p.setPen(QtGui.QPen(QtGui.QColor(60, 60, 60) if newest else self.OLD, 2))
+            p.drawLine(QtCore.QPointF(x, y), QtCore.QPointF(x + 20, y))
+            p.setPen(QtGui.QColor(60, 60, 60))
+            p.drawText(QtCore.QPointF(x + 26, y + 4), tr[0])
+            y += 14
+
+    # -- Smith chart --
+    def _gamma_xy(self, z: complex):
+        cx, cy, r = self._smith
+        z0 = self.plot.owner.sweep_z0
+        g = (z - z0) / (z + z0) if (z + z0) != 0 else 1.0
+        return cx + r * g.real, cy - r * g.imag
+
+    def _paint_smith(self, p):
+        pl = self.plot
+        self._xmap = None
+        r = min(self.width(), self.height() - 30) / 2 - 24
+        cx, cy = self.width() / 2, (self.height() - 30) / 2 + 6
+        self._smith = (cx, cy, r)
+        unit = QtCore.QRectF(cx - r, cy - r, 2 * r, 2 * r)
+        p.setPen(QtGui.QPen(QtGui.QColor(80, 80, 80), 1.2))
+        p.drawEllipse(unit)
+        clip = QtGui.QPainterPath(); clip.addEllipse(unit)
+        p.save(); p.setClipPath(clip)
+        grid = QtGui.QPen(QtGui.QColor(215, 215, 215), 1)
+        p.setPen(grid)
+        p.drawLine(QtCore.QPointF(cx - r, cy), QtCore.QPointF(cx + r, cy))
+        for rn in (0.2, 0.5, 1.0, 2.0, 5.0):        # constant-resistance circles
+            c = rn / (1 + rn); rad = 1 / (1 + rn)
+            p.setPen(QtGui.QPen(QtGui.QColor(190, 190, 215), 1.4) if rn == 1.0 else grid)
+            p.drawEllipse(QtCore.QPointF(cx + r * c, cy), r * rad, r * rad)
+        p.setPen(grid)
+        for xn in (0.2, 0.5, 1.0, 2.0, 5.0):        # constant-reactance arcs
+            rad = 1 / xn
+            for sgn in (1, -1):
+                p.drawEllipse(QtCore.QPointF(cx + r, cy - sgn * r * rad), r * rad, r * rad)
+        # 2:1 and 3:1 SWR circles
+        for swr_c, col in ((2.0, QtGui.QColor(120, 180, 120)), (3.0, QtGui.QColor(200, 170, 110))):
+            g = (swr_c - 1) / (swr_c + 1)
+            p.setPen(QtGui.QPen(col, 1, QtCore.Qt.DashLine))
+            p.drawEllipse(QtCore.QPointF(cx, cy), r * g, r * g)
+        p.restore()
+        p.setFont(QtGui.QFont("", 7))
+        p.setPen(QtGui.QColor(110, 110, 110))
+        for rn in (0.2, 0.5, 1.0, 2.0, 5.0):
+            xx = cx + r * (rn - 1) / (rn + 1)
+            p.drawText(QtCore.QPointF(xx + 2, cy - 3), f"{rn * pl.owner.sweep_z0:g}")
+        for xn in (0.5, 1.0, 2.0):
+            g = complex(0, xn); g = (g - 1) / (g + 1)
+            for sgn in (1, -1):
+                p.drawText(QtCore.QPointF(cx + r * g.real * 1.06 - 10, cy - sgn * r * g.imag * 1.06 + 4),
+                           f"{'+' if sgn > 0 else '−'}j{xn * pl.owner.sweep_z0:g}")
+        n = len(pl.traces)
+        for idx, tr in enumerate(pl.traces):
+            newest = idx == n - 1
+            zs = tr[3]
+            if not zs:
+                continue
+            pts = [QtCore.QPointF(*self._gamma_xy(z)) for z in zs]
+            p.setPen(QtGui.QPen(self.NEW if newest else self.OLD, 2.2 if newest else 1.2))
+            path = QtGui.QPainterPath(pts[0])
+            for q in pts[1:]:
+                path.lineTo(q)
+            p.drawPath(path)
+            if newest:
+                p.setFont(QtGui.QFont("", 8))
+                p.setBrush(QtGui.QColor(0, 150, 0)); p.drawEllipse(pts[0], 3.5, 3.5)
+                p.setBrush(QtGui.QColor(200, 0, 0)); p.drawEllipse(pts[-1], 3.5, 3.5)
+                p.setBrush(QtCore.Qt.NoBrush)
+                p.setPen(QtGui.QColor(0, 120, 0))
+                p.drawText(pts[0] + QtCore.QPointF(6, -4), f"{tr[1][0]:.3f}")
+                p.setPen(QtGui.QColor(170, 0, 0))
+                p.drawText(pts[-1] + QtCore.QPointF(6, 12), f"{tr[1][-1]:.3f}")
+                if pl.hover is not None and 0 <= pl.hover < len(pts):
+                    p.setPen(QtGui.QPen(QtGui.QColor(160, 90, 0), 2))
+                    p.drawEllipse(pts[pl.hover], 6, 6)
+        self._legend(p, 10, 16)
+        p.setPen(QtGui.QColor(0, 0, 0))
+        p.setFont(QtGui.QFont("", 9))
+        p.drawText(10, self.height() - 8,
+                   f"Smith chart, normalised to Z0 = {pl.owner.sweep_z0:g} Ω   "
+                   f"(green = start, red = stop; dashed circles = 2:1 and 3:1 SWR)")
 
 
 # --------------------------------------------------------------------------- #
@@ -847,6 +1064,456 @@ class LNetsEditor(_NetEditorBase):
         self.model.lnets = keep
 
 
+class GroundEditor(QtWidgets.QDialog):
+    """Ground type plus the real ground's conductivity and dielectric constant."""
+
+    TYPES = [("Free Space", "F", ""), ("Perfect", "P", ""),
+             ("Real, High Accuracy (Sommerfeld)", "R", "H"), ("Real, MININEC", "R", "M")]
+    # (name, conductivity S/m, dielectric constant) — the usual EZNEC/ITU table
+    SOILS = [
+        ("Salt water", 5.0, 81.0),
+        ("Fresh water", 0.001, 80.0),
+        ("Very good (rich soil, pastoral, low hills)", 0.0303, 20.0),
+        ("Average (pastoral, medium hills, forest)", 0.005, 13.0),
+        ("Poor (rocky soil, steep hills)", 0.002, 13.0),
+        ("Very poor (cities, industrial)", 0.001, 5.0),
+        ("Extremely poor (cities, high buildings)", 0.001, 3.0),
+    ]
+
+    def __init__(self, model: ezfile.Model, parent=None):
+        super().__init__(parent)
+        self.model = model
+        self.setWindowTitle("Ground")
+        form = QtWidgets.QFormLayout(self)
+        self.kind = QtWidgets.QComboBox()
+        for name, _g, _a in self.TYPES:
+            self.kind.addItem(name)
+        cur = {"F": 0, "P": 1}.get(model.ground, 2 if model.ganal in ("H", "F") else 3)
+        self.kind.setCurrentIndex(cur)
+        form.addRow("Ground type:", self.kind)
+        md = model.media[0] if model.media else ezfile.Medium(0.005, 13.0)
+        self.soil = QtWidgets.QComboBox()
+        for name, _s, _e in self.SOILS:
+            self.soil.addItem(name)
+        self.soil.addItem("User defined")
+        self.sigma = QtWidgets.QLineEdit(f"{md.sigma:g}")
+        self.epsr = QtWidgets.QLineEdit(f"{md.epsr:g}")
+        self.soil.setCurrentIndex(self._match(md.sigma, md.epsr))
+        self.soil.currentIndexChanged.connect(self._pick)
+        self.sigma.textEdited.connect(self._typed); self.epsr.textEdited.connect(self._typed)
+        form.addRow("Soil:", self.soil)
+        form.addRow("Conductivity (S/m):", self.sigma)
+        form.addRow("Dielectric constant:", self.epsr)
+        note = QtWidgets.QLabel(
+            "High Accuracy uses NEC's Sommerfeld-Norton ground (use it for "
+            "horizontal antennas and anything elevated). MININEC computes currents "
+            "over perfect ground and applies the real ground only to the pattern "
+            "— the right choice for verticals whose base touches the ground.")
+        note.setWordWrap(True); note.setStyleSheet("color:#666")
+        form.addRow(note)
+        if len(model.media) > 1:
+            warn = QtWidgets.QLabel("This model has a second ground medium; only the "
+                                    "first is used in calculations.")
+            warn.setWordWrap(True); warn.setStyleSheet("color:#a40")
+            form.addRow(warn)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok); bb.rejected.connect(self.reject)
+        form.addRow(bb)
+        self.kind.currentIndexChanged.connect(self._enable); self._enable()
+
+    @classmethod
+    def _match(cls, sigma: float, epsr: float) -> int:
+        for i, (_n, s, e) in enumerate(cls.SOILS):
+            if abs(sigma - s) <= s * 1e-6 and abs(epsr - e) < 1e-6:
+                return i
+        return len(cls.SOILS)
+
+    def _enable(self):
+        real = self.kind.currentIndex() >= 2
+        for w in (self.soil, self.sigma, self.epsr):
+            w.setEnabled(real)
+
+    def _pick(self, i):
+        if i < len(self.SOILS):
+            _n, s, e = self.SOILS[i]
+            self.sigma.setText(f"{s:g}"); self.epsr.setText(f"{e:g}")
+
+    def _typed(self, _text):
+        try:
+            i = self._match(float(self.sigma.text()), float(self.epsr.text()))
+        except ValueError:
+            i = len(self.SOILS)
+        self.soil.blockSignals(True); self.soil.setCurrentIndex(i); self.soil.blockSignals(False)
+
+    def values(self) -> tuple[float, float]:
+        return float(self.sigma.text()), float(self.epsr.text())
+
+    def _ok(self):
+        if self.kind.currentIndex() >= 2:
+            try:
+                s, e = self.values()
+                if s <= 0 or e < 1:
+                    raise ValueError
+            except ValueError:
+                QtWidgets.QMessageBox.warning(
+                    self, "Ground", "Conductivity must be > 0 S/m and the dielectric "
+                    "constant at least 1.")
+                return
+        self.accept()
+
+    def apply(self):
+        _n, g, a = self.TYPES[self.kind.currentIndex()]
+        m = self.model
+        m.ground = g
+        if g == "R":
+            m.ganal = a
+            s, e = self.values()
+            if m.media:
+                m.media[0].sigma, m.media[0].epsr = s, e
+            else:
+                m.media = [ezfile.Medium(s, e)]
+
+    @classmethod
+    def describe(cls, m: ezfile.Model) -> str:
+        if m.ground == "F":
+            return "Free Space"
+        if m.ground == "P":
+            return "Perfect"
+        kind = "Sommerfeld" if m.ganal in ("H", "F") else "MININEC"
+        if not m.media:
+            return f"Real/{kind}"
+        md = m.media[0]
+        i = cls._match(md.sigma, md.epsr)
+        soil = cls.SOILS[i][0].split(" (")[0] if i < len(cls.SOILS) else "user"
+        return f"Real/{kind}, {soil}: {md.sigma:g} S/m, εr {md.epsr:g}"
+
+
+class _ShapeDialog(QtWidgets.QDialog):
+    """Common part of the Create dialogs: wire size, segmentation, replace/append."""
+
+    def _common(self, form: QtWidgets.QFormLayout, model: ezfile.Model):
+        u, f = model.units, model.freq_mhz
+        self.wire = QtWidgets.QLineEdit("#12")
+        form.addRow(f"Wire (#AWG or dia {units.DIA_NAMES.get(u, 'mm')}):", self.wire)
+        self.fmax = QtWidgets.QDoubleSpinBox(); self.fmax.setRange(0.001, 1e5)
+        self.fmax.setDecimals(4); self.fmax.setValue(f); self.fmax.setSuffix(" MHz")
+        form.addRow("Highest frequency of use:", self.fmax)
+        self.per_wl = QtWidgets.QSpinBox(); self.per_wl.setRange(10, 400); self.per_wl.setValue(40)
+        form.addRow("Segments per wavelength:", self.per_wl)
+        self.replace = QtWidgets.QCheckBox("Replace the model's wires (clears sources, "
+                                           "loads and networks)")
+        self.replace.setChecked(True)
+        form.addRow(self.replace)
+
+    def _wire_size(self) -> tuple[int, float]:
+        from .necdeck import awg_diameter_m
+        t = self.wire.text().strip()
+        if t.startswith("#"):
+            g = int(t[1:])
+            return g, awg_diameter_m(g)
+        return -1, units.dia_disp_to_m(float(t), self.model.units, self.model.freq_mhz)
+
+    def _install(self, wires: list, feed_wire: int | None):
+        """Put the new wires in the model (feed_wire = 1-based within `wires`)."""
+        m = self.model
+        if self.replace.isChecked():
+            m.wires = list(wires)
+            m.sources, m.loads, m.tlines = [], [], []
+            m.transformers, m.lnets = [], []
+            m.virtual_wire, m.vseg_segments, m.n_virtual = None, [], 0
+            m.insulation = []
+            base = 0
+        else:
+            base = len(m.wires)
+            m.wires.extend(wires)
+        if feed_wire is not None:
+            m.sources.append(ezfile.Source(base + feed_wire, 50.0, 1.0, 0.0))
+
+
+class LoopDialog(_ShapeDialog):
+    """Create ▸ Loop: square / rectangle / triangle / regular polygon."""
+
+    SHAPES = ["Square", "Rectangle", "Triangle (delta)", "Regular polygon"]
+    PLANES = [("Horizontal", "H"), ("Vertical, in the X–Z plane", "V"),
+              ("Vertical, in the Y–Z plane", "VY")]
+
+    def __init__(self, model: ezfile.Model, parent=None):
+        super().__init__(parent)
+        self.model = model
+        self.setWindowTitle("Create Loop")
+        u, f = model.units, model.freq_mhz
+        un = units.NAMES.get(u, "m")
+        form = QtWidgets.QFormLayout(self)
+        self.shape = QtWidgets.QComboBox(); self.shape.addItems(self.SHAPES)
+        form.addRow("Shape:", self.shape)
+        self.nsides = QtWidgets.QSpinBox(); self.nsides.setRange(3, 64); self.nsides.setValue(8)
+        form.addRow("Sides (polygon):", self.nsides)
+        lam = units.m_to_disp(units.C_M_MHZ / f, u, f)
+        self.perim = QtWidgets.QLineEdit(f"{lam:.4g}")
+        form.addRow(f"Perimeter ({un}):", self.perim)
+        self.width = QtWidgets.QLineEdit(f"{lam * 0.3:.4g}")
+        self.depth = QtWidgets.QLineEdit(f"{lam * 0.2:.4g}")
+        form.addRow(f"Rectangle width ({un}):", self.width)
+        form.addRow(f"Rectangle depth/height ({un}):", self.depth)
+        self.plane = QtWidgets.QComboBox()
+        for name, _c in self.PLANES:
+            self.plane.addItem(name)
+        form.addRow("Orientation:", self.plane)
+        self.height = QtWidgets.QLineEdit(f"{units.m_to_disp(10.0, u, f):.4g}")
+        form.addRow(f"Height of lowest wire ({un}):", self.height)
+        self.feed = QtWidgets.QSpinBox(); self.feed.setRange(0, 64); self.feed.setValue(1)
+        self.feed.setSpecialValueText("no source")
+        form.addRow("Feed at middle of side:", self.feed)
+        self._common(form, model)
+        self.info = QtWidgets.QLabel(); self.info.setStyleSheet("color:#666")
+        form.addRow(self.info)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok); bb.rejected.connect(self.reject)
+        form.addRow(bb)
+        for w in (self.shape, self.plane):
+            w.currentIndexChanged.connect(self._update)
+        for w in (self.perim, self.width, self.depth, self.height, self.wire):
+            w.textChanged.connect(self._update)
+        self.nsides.valueChanged.connect(self._update)
+        self.fmax.valueChanged.connect(self._update)
+        self.per_wl.valueChanged.connect(self._update)
+        self._update()
+
+    def points(self) -> list:
+        u, f = self.model.units, self.model.freq_mhz
+        d = lambda le: units.disp_to_m(float(le.text()), u, f)
+        plane = self.PLANES[self.plane.currentIndex()][1]
+        h = d(self.height)
+        k = self.shape.currentIndex()
+        if k == 1:
+            return shapes.rectangle_points(d(self.width), d(self.depth), plane, h)
+        n = {0: 4, 2: 3}.get(k, self.nsides.value())
+        return shapes.polygon_points(n, d(self.perim), plane, h)
+
+    def wires(self) -> list:
+        g, dia = self._wire_size()
+        feed = self.feed.value()
+        return shapes.path(self.points(), self.fmax.value(), gauge=g, diameter_m=dia,
+                           per_wl=self.per_wl.value(), closed=True,
+                           odd=[feed - 1] if feed else [])
+
+    def _update(self):
+        k = self.shape.currentIndex()
+        self.nsides.setEnabled(k == 3)
+        self.perim.setEnabled(k != 1)
+        self.width.setEnabled(k == 1); self.depth.setEnabled(k == 1)
+        try:
+            ws = self.wires()
+        except (ValueError, ZeroDivisionError):
+            self.info.setText("Enter numbers in every enabled field."); return
+        self.feed.setMaximum(len(ws))
+        u, f = self.model.units, self.model.freq_mhz
+        per = sum(math.dist(w.end1, w.end2) for w in ws)
+        self.info.setText(
+            f"{len(ws)} wires, {sum(w.segments for w in ws)} segments, perimeter "
+            f"{units.m_to_disp(per, u, f):.4g} {units.NAMES.get(u, 'm')} "
+            f"= {per / (units.C_M_MHZ / f):.3f} λ at {f:g} MHz")
+
+    def _ok(self):
+        try:
+            self.wires()
+        except (ValueError, ZeroDivisionError) as e:
+            QtWidgets.QMessageBox.warning(self, "Create Loop", str(e) or "Check the numbers.")
+            return
+        self.accept()
+
+    def apply(self):
+        self._install(self.wires(), self.feed.value() or None)
+
+
+class WirePathDialog(_ShapeDialog):
+    """Create ▸ Wire Path: a list of points becomes connected wires."""
+
+    def __init__(self, model: ezfile.Model, parent=None):
+        super().__init__(parent)
+        self.model = model
+        self.setWindowTitle("Create Wire Path")
+        self.resize(460, 520)
+        un = units.NAMES.get(model.units, "m")
+        form = QtWidgets.QFormLayout(self)
+        lbl = QtWidgets.QLabel(
+            f"One point per line: X Y Z in {un} (spaces or commas; # starts a "
+            "comment). Each consecutive pair becomes a wire; shared points connect.")
+        lbl.setWordWrap(True)
+        form.addRow(lbl)
+        self.text = QtWidgets.QPlainTextEdit()
+        self.text.setPlaceholderText("0 0 10\n10 0 10\n10 10 10")
+        form.addRow(self.text)
+        self.closed = QtWidgets.QCheckBox("Close the path (last point back to the first)")
+        form.addRow(self.closed)
+        self.feed = QtWidgets.QSpinBox(); self.feed.setRange(0, 999); self.feed.setValue(0)
+        self.feed.setSpecialValueText("no source")
+        form.addRow("Source at middle of wire:", self.feed)
+        self._common(form, model)
+        self.info = QtWidgets.QLabel(); self.info.setStyleSheet("color:#666")
+        form.addRow(self.info)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok); bb.rejected.connect(self.reject)
+        form.addRow(bb)
+        self.text.textChanged.connect(self._update)
+        self.closed.toggled.connect(self._update)
+
+    def wires(self) -> list:
+        u, f = self.model.units, self.model.freq_mhz
+        pts = [tuple(units.disp_to_m(c, u, f) for c in p)
+               for p in shapes.parse_points(self.text.toPlainText())]
+        g, dia = self._wire_size()
+        feed = self.feed.value()
+        return shapes.path(pts, self.fmax.value(), gauge=g, diameter_m=dia,
+                           per_wl=self.per_wl.value(), closed=self.closed.isChecked(),
+                           odd=[feed - 1] if feed else [])
+
+    def _update(self):
+        try:
+            ws = self.wires()
+        except ValueError as e:
+            self.info.setText(str(e)); return
+        self.info.setText(f"{len(ws)} wires, {sum(w.segments for w in ws)} segments")
+
+    def _ok(self):
+        try:
+            ws = self.wires()
+            if self.feed.value() > len(ws):
+                raise ValueError(f"there are only {len(ws)} wires to feed")
+        except ValueError as e:
+            QtWidgets.QMessageBox.warning(self, "Create Wire Path", str(e)); return
+        self.accept()
+
+    def apply(self):
+        self._install(self.wires(), self.feed.value() or None)
+
+
+class BandSummary(QtWidgets.QWidget):
+    """Multi-band summary: pick bands (and the frequency inside each), run,
+    and get Z, SWR, peak gain, takeoff angle and low-angle gain side by side.
+    The selection, frequencies and reference Z0 are remembered."""
+
+    COLS = ["Band", "MHz", "R (Ω)", "X (Ω)", "SWR", "Best SWR in band", "Peak dBi",
+            "Takeoff °", "Azimuth °", "dBi @ low angle"]
+
+    def __init__(self, owner: "ControlCenter"):
+        super().__init__()
+        self.owner = owner
+        self.setWindowTitle(f"Band Summary — {owner.model.title}")
+        self.resize(940, 560)
+        st = QtCore.QSettings("wiresmith", "wiresmith")
+        chosen = st.value("bands/selected")
+        if isinstance(chosen, str):
+            chosen = [chosen]
+        chosen = set(chosen or ["80 m", "40 m", "20 m"])
+        lay = QtWidgets.QVBoxLayout(self)
+        top = QtWidgets.QHBoxLayout()
+        grid = QtWidgets.QGridLayout()
+        self.checks, self.freqs = {}, {}
+        for i, (name, lo, hi, fdef) in enumerate(engine.HAM_BANDS):
+            cb = QtWidgets.QCheckBox(name); cb.setChecked(name in chosen)
+            sp = QtWidgets.QDoubleSpinBox(); sp.setDecimals(4); sp.setRange(lo, hi)
+            sp.setSingleStep(0.01); sp.setSuffix(" MHz")
+            try:
+                sp.setValue(float(st.value(f"bands/freq/{name}", fdef)))
+            except (TypeError, ValueError):
+                sp.setValue(fdef)
+            r, c = i % 6, (i // 6) * 2
+            grid.addWidget(cb, r, c); grid.addWidget(sp, r, c + 1)
+            self.checks[name], self.freqs[name] = cb, sp
+        top.addLayout(grid)
+        form = QtWidgets.QFormLayout()
+        self.z0 = QtWidgets.QDoubleSpinBox(); self.z0.setRange(1, 5000); self.z0.setDecimals(1)
+        self.z0.setValue(float(st.value("bands/z0", owner.sweep_z0 or 50.0)))
+        self.z0.setSuffix(" Ω")
+        form.addRow("SWR reference Z0:", self.z0)
+        self.low = QtWidgets.QDoubleSpinBox(); self.low.setRange(1, 89); self.low.setDecimals(0)
+        self.low.setValue(float(st.value("bands/low", 15.0))); self.low.setSuffix(" °")
+        form.addRow("Low angle:", self.low)
+        self.edges = QtWidgets.QCheckBox("Also sweep each band edge to edge")
+        self.edges.setChecked(str(st.value("bands/edges", "true")).lower() == "true")
+        form.addRow(self.edges)
+        btns = QtWidgets.QHBoxLayout()
+        self.btn_run = QtWidgets.QPushButton("Run"); self.btn_run.clicked.connect(self.run)
+        self.btn_copy = QtWidgets.QPushButton("Copy table"); self.btn_copy.clicked.connect(self.copy)
+        btns.addWidget(self.btn_run); btns.addWidget(self.btn_copy)
+        form.addRow(btns)
+        top.addLayout(form)
+        lay.addLayout(top)
+        self.t = QtWidgets.QTableWidget(0, len(self.COLS))
+        self.t.setHorizontalHeaderLabels(self.COLS)
+        self.t.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.t.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
+        lay.addWidget(self.t, 1)
+        self.note = QtWidgets.QLabel(
+            "Takeoff = elevation of the strongest lobe (1° steps); azimuth in NEC "
+            "convention (0° = +X, counter-clockwise), 5° steps. Best SWR is the "
+            "lowest of 11 points across the band.")
+        self.note.setWordWrap(True); self.note.setStyleSheet("color:#666")
+        lay.addWidget(self.note)
+        self.rows: list = []
+
+    def selected(self) -> list[tuple[str, float]]:
+        return [(n, self.freqs[n].value()) for n, *_r in engine.HAM_BANDS
+                if self.checks[n].isChecked()]
+
+    def _save(self):
+        st = QtCore.QSettings("wiresmith", "wiresmith")
+        st.setValue("bands/selected", [n for n, _f in self.selected()])
+        for n, sp in self.freqs.items():
+            st.setValue(f"bands/freq/{n}", sp.value())
+        st.setValue("bands/z0", self.z0.value())
+        st.setValue("bands/low", self.low.value())
+        st.setValue("bands/edges", "true" if self.edges.isChecked() else "false")
+
+    def run(self):
+        bands = self.selected()
+        if not bands or not self.owner._precheck():
+            return
+        self._save()
+        edges = ({n: (lo, hi) for n, lo, hi, _f in engine.HAM_BANDS}
+                 if self.edges.isChecked() else None)
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            self.rows = engine.band_summary(self.owner.model, bands, self.z0.value(),
+                                            self.low.value(), edges)
+        except engine.EngineError as e:
+            QtWidgets.QMessageBox.critical(self, "Model rejected by the engine",
+                                           f"NEC could not run this model:\n\n{e}"); return
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(self, "Band summary failed", str(e)); return
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self._fill()
+
+    @staticmethod
+    def _cells(r) -> list[str]:
+        sw = "—" if not math.isfinite(r.swr) or r.swr > 999 else f"{r.swr:.2f}"
+        best = ("" if r.min_swr is None else
+                ("> 999" if r.min_swr > 999 else f"{r.min_swr:.2f} @ {r.min_swr_mhz:.4f}"))
+        return [r.name, f"{r.freq_mhz:.4f}", f"{r.impedance.real:.1f}",
+                f"{r.impedance.imag:+.1f}", sw, best, f"{r.peak_dbi:.2f}",
+                f"{r.takeoff_deg:.0f}", f"{r.peak_azimuth:.0f}",
+                f"{r.gain_at_low:.2f} @ {r.low_angle:.0f}°"]
+
+    def _fill(self):
+        self.t.setRowCount(len(self.rows))
+        for i, r in enumerate(self.rows):
+            for c, v in enumerate(self._cells(r)):
+                it = QtWidgets.QTableWidgetItem(v)
+                if c:
+                    it.setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+                self.t.setItem(i, c, it)
+
+    def text(self) -> str:
+        lines = ["\t".join(self.COLS)]
+        lines += ["\t".join(self._cells(r)) for r in self.rows]
+        return "\n".join(lines) + "\n"
+
+    def copy(self):
+        QtWidgets.QApplication.clipboard().setText(self.text())
+
+
 class WireLossEditor(QtWidgets.QDialog):
     """Wire conductivity: material presets or a user resistivity/permeability."""
 
@@ -1152,7 +1819,13 @@ class ControlCenter(QtWidgets.QMainWindow):
         em.addAction("Wire Loss…", self.edit_wireloss)
         em.addAction("Units…", self.edit_units)
         em.addSeparator()
+        em.addAction("Segmentation Check…", self.seg_check)
+        em.addAction("Taper Segments at Ports", self.taper_ports)
+        em.addSeparator()
         em.addAction("SWR Sweep Setup…", self.sweep_dialog)
+        cm = mb.addMenu("&Create")
+        cm.addAction("Loop…", self.create_loop)
+        cm.addAction("Wire Path…", self.create_path)
 
         central = QtWidgets.QWidget(); self.setCentralWidget(central)
         h = QtWidgets.QHBoxLayout(central)
@@ -1160,7 +1833,8 @@ class ControlCenter(QtWidgets.QMainWindow):
         side = QtWidgets.QVBoxLayout()
         for label, slot in [("Open", self.open_dialog), ("Save", self.save),
                             (None, None), ("Src Dat", self.src_dat), ("FF Plot", self.ff_plot),
-                            ("SWR", self.swr_plot), ("FF 3D", self.ff_plot3d),
+                            ("SWR", self.swr_plot), ("Bands", self.band_summary),
+                            ("FF 3D", self.ff_plot3d),
                             ("Currents", self.currents),
                             ("View Ant", self.view_antenna),
                             (None, None), ("Wires", self.edit_wires),
@@ -1195,8 +1869,7 @@ class ControlCenter(QtWidgets.QMainWindow):
         m = self.model
         un = units.NAMES.get(m.units, "m")
         wl = units.C_M_MHZ / m.freq_mhz
-        gnd = {"F": "Free Space", "P": "Perfect"}.get(
-            m.ground, f"Real/{'Sommerfeld' if m.ganal in ('H', 'F') else 'MININEC'}")
+        gnd = GroundEditor.describe(m)
         star = "*" if self._dirty else ""
         vals = {
             "_file": (self.path.split("/")[-1] if self.path else "(unsaved)") + star,
@@ -1325,6 +1998,55 @@ class ControlCenter(QtWidgets.QMainWindow):
          "_units": self.edit_units,
          "_swrz0": self.sweep_dialog}.get(key, lambda: None)()
 
+    def _freq_span(self) -> tuple[float, float]:
+        m = self.model
+        fs = [m.freq_mhz] + [f for f in (m.swr_start, m.swr_stop, self.sweep_start,
+                                         self.sweep_stop) if f]
+        return min(fs), max(fs)
+
+    def seg_check(self):
+        lo, hi = self._freq_span()
+        issues = segcheck.check(self.model, lo, hi)
+        d = QtWidgets.QDialog(self); d.setWindowTitle("Segmentation Check"); d.resize(720, 360)
+        lay = QtWidgets.QVBoxLayout(d)
+        lay.addWidget(QtWidgets.QLabel(f"Checked from {lo:g} to {hi:g} MHz "
+                                       "(model frequency and the SWR sweep range)."))
+        t = QtWidgets.QPlainTextEdit(); t.setReadOnly(True)
+        t.setPlainText("\n\n".join(str(i) for i in issues) if issues
+                       else "No segmentation problems found.")
+        lay.addWidget(t, 1)
+        row = QtWidgets.QHBoxLayout()
+        if any("Taper" in i.text for i in issues):
+            b = QtWidgets.QPushButton("Taper Segments at Ports")
+            b.clicked.connect(lambda: (d.accept(), self.taper_ports()))
+            row.addWidget(b)
+        row.addStretch()
+        c = QtWidgets.QPushButton("Close"); c.clicked.connect(d.accept); row.addWidget(c)
+        lay.addLayout(row)
+        d.show(); self._plots.append(d)
+
+    def taper_ports(self):
+        n_before = len(self.model.wires)
+        n = segcheck.taper_ports(self.model)
+        if not n:
+            self.status.showMessage("Nothing to taper: every port's neighbours "
+                                    "already match its segment length.", 6000)
+            return
+        self._mark_dirty()
+        self.status.showMessage(f"Tapered {n} wire end(s): {n_before} → "
+                                f"{len(self.model.wires)} wires. Sources, loads and "
+                                f"networks were renumbered to match.", 8000)
+
+    def create_loop(self):
+        d = LoopDialog(self.model, self)
+        if d.exec() == QtWidgets.QDialog.Accepted:
+            d.apply(); self._mark_dirty()
+
+    def create_path(self):
+        d = WirePathDialog(self.model, self)
+        if d.exec() == QtWidgets.QDialog.Accepted:
+            d.apply(); self._mark_dirty()
+
     def edit_wires(self):
         d = WiresEditor(self.model, self)
         if d.exec() == QtWidgets.QDialog.Accepted:
@@ -1379,21 +2101,14 @@ class ControlCenter(QtWidgets.QMainWindow):
             self.model.freq_mhz = v; self._mark_dirty()
 
     def edit_ground(self):
-        opts = ["Free Space", "Perfect", "Real (High Accuracy)", "Real (MININEC)"]
-        cur = {"F": 0, "P": 1}.get(self.model.ground, 2 if self.model.ganal in ("H", "F") else 3)
-        item, ok = QtWidgets.QInputDialog.getItem(self, "Ground", "Ground type:", opts, cur, False)
-        if not ok:
+        dlg = GroundEditor(self.model, self)
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
             return
-        i = opts.index(item)
         was_free = self.model.ground == "F"
-        self.model.ground = ["F", "P", "R", "R"][i]
-        if i >= 2:
-            self.model.ganal = "H" if i == 2 else "M"
-            if not self.model.media:
-                self.model.media = [ezfile.Medium(0.005, 13.0)]
+        dlg.apply()
         self._mark_dirty()
         # free space -> over ground: an antenna at Z<=0 needs a height now
-        if i >= 1 and was_free and self.model.antenna_min_z() <= 0:
+        if self.model.ground != "F" and was_free and self.model.antenna_min_z() <= 0:
             self.edit_height(
                 prompt="The antenna is at or below ground level.\n"
                        "Height of its lowest point above ground:")
@@ -1554,7 +2269,8 @@ class ControlCenter(QtWidgets.QMainWindow):
         self._sweep_run += 1
         xs = [f for f, _z, _s in sweep]
         ys = [min(s, 99.0) for _f, _z, s in sweep]
-        return xs, ys, f"run {self._sweep_run}"
+        zs = [z for _f, z, _s in sweep]
+        return xs, ys, f"run {self._sweep_run}", zs
 
     def ff_plot3d(self):
         if not self._precheck():
@@ -1572,6 +2288,10 @@ class ControlCenter(QtWidgets.QMainWindow):
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
         w = Plot3D(p3, f"3D Pattern — {self.model.title}")
+        w.show(); self._plots.append(w)
+
+    def band_summary(self):
+        w = BandSummary(self)
         w.show(); self._plots.append(w)
 
     def swr_plot(self):

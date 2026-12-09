@@ -358,3 +358,75 @@ def test_antenna_view_ignores_virtual_wires(qapp):
     assert all(abs(w.end1[0]) < 20 for w in phys)  # all within the boom span
     v = AntennaView(m)
     v.canvas.grab()                                # paints, filtered
+
+
+def test_ground_editor_constants(qapp, tmp_path):
+    """Ground dialog: soil preset fills sigma/epsr, typed values stick, the
+    summary names the soil, and the constants reach the deck and the file."""
+    from wiresmith import ezfile, necdeck
+    from wiresmith.app import GroundEditor
+    m = ezfile.Model(title="g", freq_mhz=7.1)
+    m.wires = [ezfile.Wire((0, -10, 10), (0, 10, 10), 0.002, 21)]
+    m.sources = [ezfile.Source(1, 50.0, 1.0, 0.0)]
+    d = GroundEditor(m)
+    assert not d.sigma.isEnabled()                 # free space: no constants
+    d.kind.setCurrentIndex(2)
+    d.soil.setCurrentIndex(4)                      # Poor
+    assert d.sigma.text() == "0.002" and d.epsr.text() == "13"
+    d.sigma.setText("0.0075"); d._typed("")
+    assert d.soil.currentText() == "User defined"
+    d.apply()
+    assert m.ground == "R" and m.ganal == "H"
+    assert (m.media[0].sigma, m.media[0].epsr) == (0.0075, 13.0)
+    assert "0.0075 S/m" in GroundEditor.describe(m)
+    assert "GN 2 0 0 0 13 0.0075" in necdeck.generate(m)
+    p = tmp_path / "g.ez"; ezfile.write(m, str(p))
+    back = ezfile.read(str(p))
+    assert abs(back.media[0].sigma - 0.0075) < 1e-9 and back.ganal in ("H", "F")
+    m.media[0].sigma, m.media[0].epsr = 0.005, 13.0
+    assert "Average" in GroundEditor.describe(m)
+
+
+@needs_ezcalc
+def test_sweep_views_rx_z_smith(qapp, tmp_path, monkeypatch):
+    """The sweep window keeps impedances and paints all four views, with a
+    hover readout of the nearest point."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from wiresmith.app import ControlCenter, SwrPlot
+    w = ControlCenter(str(EXAMPLES / "Dipole1.ez"))
+    w.model.sources[0].stype = "V"
+    f0 = w.model.freq_mhz
+    w.sweep_start, w.sweep_stop, w.sweep_steps, w.sweep_z0 = f0 * 0.9, f0 * 1.1, 11, 50.0
+    sp = SwrPlot(w); sp.resize(700, 520)
+    sp.rerun()
+    _l, xs, ys, zs = sp.traces[-1]
+    assert len(zs) == len(xs) == 11 and all(isinstance(z, complex) for z in zs)
+    for v in range(len(SwrPlot.VIEWS)):
+        sp.view.setCurrentIndex(v)
+        sp.canvas.grab()                              # paints without error
+    sp.set_hover(5)
+    assert f"{xs[5]:.4f} MHz" in sp.hover_lbl.text() and "SWR" in sp.hover_lbl.text()
+    # Smith: a matched point sits at the centre
+    sp.view.setCurrentIndex(3); sp.canvas.grab()
+    cx, cy, _r = sp.canvas._smith
+    x, y = sp.canvas._gamma_xy(complex(50, 0))
+    assert abs(x - cx) < 1e-9 and abs(y - cy) < 1e-9
+
+
+@needs_ezcalc
+def test_band_summary_window(qapp, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from wiresmith.app import BandSummary, ControlCenter
+    w = ControlCenter(str(EXAMPLES / "Dipole1.ez"))
+    w.model.sources[0].stype = "V"
+    b = BandSummary(w)
+    for n, cb in b.checks.items():
+        cb.setChecked(n in ("40 m", "20 m"))
+    b.edges.setChecked(False)
+    b.run()
+    assert b.t.rowCount() == 2
+    assert b.t.item(0, 0).text() == "40 m" and b.t.item(1, 0).text() == "20 m"
+    txt = b.text()
+    assert txt.count("\n") == 3 and "Takeoff" in txt
+    r = b.rows[1]
+    assert -30 < r.peak_dbi < 15 and 0 <= r.takeoff_deg <= 90
