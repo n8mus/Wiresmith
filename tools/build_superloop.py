@@ -48,13 +48,19 @@ PER_WL = 40
 BANDS = [("80 m", 3.6), ("75 m", 3.99), ("60 m", 5.3685), ("40 m", 7.15), ("17 m", 18.118)]
 
 
-def points(top_ft: float, spacing_in: float):
+def points(top_ft: float, spacing_in: float, ab: float = AB, bg: float = BG,
+           ae: float = AE):
+    """Corner points; ab/bg/ae are the A-B, B-G and A-E lengths in metres."""
+    if ae <= ab:
+        raise ValueError("the sloper A-E must be longer than the top A-B")
     s = spacing_in * IN / 2.0
     zt = top_ft * FT
-    ze = zt - math.sqrt(AE ** 2 - AB ** 2)
-    zg = zt - BG
-    return dict(A=(-(AB + s), 0.0, zt), B=(-s, 0.0, zt), C=(s, 0.0, zt),
-                D=(AB + s, 0.0, zt), G=(-s, 0.0, zg), H=(s, 0.0, zg),
+    ze = zt - math.sqrt(ae ** 2 - ab ** 2)
+    zg = zt - bg
+    if ze <= 0 or zg <= 0:
+        raise ValueError("the feed or the ladder's end would be below ground")
+    return dict(A=(-(ab + s), 0.0, zt), B=(-s, 0.0, zt), C=(s, 0.0, zt),
+                D=(ab + s, 0.0, zt), G=(-s, 0.0, zg), H=(s, 0.0, zg),
                 E=(-s, 0.0, ze), F=(s, 0.0, ze))
 
 
@@ -75,8 +81,15 @@ def _wires(seq, p):
 
 def build(ladder: str = "stub", z0: float = 450.0, vf: float = 0.91,
           spacing_in: float = 4.0, top_ft: float = 80.0,
-          ground: str = "average", taper: bool = True) -> Model:
-    p = points(top_ft, spacing_in)
+          ground: str = "average", taper: bool = True,
+          ab_ft: float | None = None, bg_ft: float | None = None,
+          ae_ft: float | None = None) -> Model:
+    """ab_ft / bg_ft / ae_ft override the published A-B, ladder and sloper
+    lengths (feet) — tools/optimize_superloop.py resizes the loop with them."""
+    ab = AB if ab_ft is None else ab_ft * FT
+    bg = BG if bg_ft is None else bg_ft * FT
+    ae = AE if ae_ft is None else ae_ft * FT
+    p = points(top_ft, spacing_in, ab, bg, ae)
     m = Model(title=f"Super Mini-Loop ({ladder})", freq_mhz=7.15, units="F")
     # wire 1 = the feed gap E-F (one segment, source in it)
     if ladder == "wire":
@@ -87,7 +100,7 @@ def build(ladder: str = "stub", z0: float = 450.0, vf: float = 0.91,
         seq = [("E", "F"), ("E", "A"), ("A", "B"), ("B", "C"), ("C", "D"), ("D", "F")]
         m.wires = _wires(seq, p)
         # shorted stub across the one-segment B-C gap wire (wire 4 before tapering)
-        m.tlines = [TransLine(4, 50.0, -1, 0.0, z0, BG, vf=vf)]
+        m.tlines = [TransLine(4, 50.0, -1, 0.0, z0, bg, vf=vf)]
     else:
         raise ValueError("ladder must be 'wire' or 'stub'")
     m.wires[0].segments = 1

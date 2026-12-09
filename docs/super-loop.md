@@ -66,3 +66,22 @@ elevation cuts store zenith angles (+90 = horizon).
 - Actual feed height (48.3 ft from the geometry vs "about 40 ft").
 - Not modelled: the 4:1 balun's own loss/mismatch, coax loss, common-mode
   current on the coax.
+
+## 80 m versions, scaled (2026-12-08) — "model 1" files
+The published size has its lowest SWR (1.10) at 3.990 MHz. To move it down,
+`tools/scale_superloop.py` scales the whole antenna with Scale Wires in X and
+Z about the middle of the top wire (top stays at 80 ft), ladder stub length
+included, and searches the factor for the lowest SWR at the target. 40 m and
+up are not kept — the operator asked for 80 m only; other bands get checked
+afterwards.
+
+| target | scale | A–B, C–D | ladder B–G | slopers A–E | span | feed | SWR @ target | 2:1 range |
+|---|---|---|---|---|---|---|---|---|
+| 3.921 | +1.67 % | 50.58 ft | 30.33 ft | 59.99 ft | 101.5 ft | 47.8 ft | 1.10 | 3.790–4.067 |
+| 3.853 | +3.43 % | 51.46 ft | 30.86 ft | 61.02 ft | 103.3 ft | 47.2 ft | 1.11 | 3.725–3.995 |
+| 3.525 | +12.89 % | 56.16 ft | 33.68 ft | 66.60 ft | 112.7 ft | 44.2 ft | 1.18 | 3.415–3.647 |
+
+Files: `antenna models/Super Mini-Loop <f> MHz model 1.ez` (model frequency
+and SWR sweep ±150 kHz already set, Z0 200 Ω). Gaps scale too (4.1–4.5″).
+Free reshaping (top and ladder varied independently) can reach SWR ~1.0 —
+e.g. 3.921 MHz with A–B 52.0 ft / ladder 28.3 ft — a candidate "model 2".
