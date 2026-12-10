@@ -17,6 +17,7 @@ half the overhead gain, a little of the weakest gain at 30°, worst SWR at
 | 1:1 | 159 × 104 ft | 1.35 @ 1.905 / 1.875–1.930 | 1.76 @ 3.825 / 3.812–3.850 | −0.5 / −1.1 dBi |
 | 1.5:1 | 160 × 102 ft | 1.01 @ 1.905 / 1.865–1.940 | 1.41 @ 3.837 / 3.800–3.875 | +0.6 / +0.7 |
 | **2:1** | 160 × 103 ft | 1.29 @ 1.900 / 1.855–1.940 | 1.25 @ 3.825 / 3.750–3.875 | +0.2 / +1.2 |
+| 2.5:1 | 160 × 103 ft | 1.60 @ 1.900 / 1.865–1.930 | 1.09 @ 3.812 / 3.725–3.875 | −0.1 / +1.4 |
 | 4:1 | 160 × 101 ft | 2.50 (never 2:1) | 1.35 @ 3.812 / 3.725–3.900 | −1.4 / +1.9 |
 
 **Pick (2:1):** `antenna models/160m Horizontal Loop - 160x103ft at 60ft,
@@ -32,4 +33,9 @@ near 3.73), each band's 2:1 range is ~80–125 kHz (tuner beyond), and on
 80 m this loop is the DX antenna while the 60 ft super loop
 (3.853 version) covers 80 m overhead/local work.
 
-Not yet done: EZNEC cross-check; the 2.5:1 balun run.
+**Alternative (2.5:1):** same wire (160.0 × 102.7 ft, feed 104 ft west of
+the NE corner) — better on 80 m (1.09, 150 kHz at 2:1), worse on 160 m
+(1.60, 65 kHz). Scores marginally higher; the 2:1 is the more even of the
+two. File: `... 2.5to1 balun, RG-11.ez`.
+
+Not yet done: EZNEC cross-check.
