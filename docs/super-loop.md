@@ -9,6 +9,9 @@ Source: the dimensions WD4ERM posted (kept on N8EM's QRZ page). Builder:
   VF 1, so the line is electrically ~9% short, and 4″ spacing is ~630 Ω.
 
 
+**Feedline (2026-12-08): 75 Ω RG-11 — see `docs/station.md`; on it, via the
+4:1, the 60 ft 3.853 version is 1.31 at 3.853 and under 2:1 3.70–4.0+ MHz.**
+
 ## Files in `antenna models/`
 | file | what it is |
 |---|---|
