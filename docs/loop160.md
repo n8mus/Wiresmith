@@ -205,3 +205,25 @@ receive noise, pitted races, a match that drifts as the tower turns).
   capacitor are HOT (a few kV on 160 m): out of reach, consider a small
   fence. Short wide strap from the box ground (coax shield) to the ground
   bus. Gamma-wire bottom on an insulator.
+
+### 60 m on the same tower (2026-12-10)
+Ground loss ~3 Ω. Matches at any crank height up to ~37 ft; above ~42 ft
+tower + beams approach a half wave on 60 m and the gamma cannot match.
+
+| tower | hang point | C | SWR ch1/ch5, C fixed | 20° |
+|---|---|---|---|---|
+| 21 ft (nested) | 8.1 ft | 53 pF | 1.24 | 0.0 dBi |
+| 27 ft | 5.0 ft | 41 pF | 1.29 | +0.1 |
+| 32 ft | 3.0 ft | 32 pF | 1.43 | +0.2 |
+| **34 ft** | **2.2 ft — the 160/80 m clamp spot** | **28.7 pF** | 1.40 / 1.63 | **+0.2** |
+| 37 ft | 1.6 ft | 23 pF | 1.89 | +0.4 |
+
+**Same clamp again:** crank to ~34 ft (34–35 ft both 1.08), C per channel
+29.4 / 29.0 / 28.8 / 28.5 / 27.8 pF (5330.5 … 5403.5 kHz) → SWR ≤1.11
+on every channel. Peak +0.5 dBi at 27°. Model "60m Shunt-Fed Tower -
+MT-61 cranked to 34ft …" in antenna models/. The gamma wire takes up
+~19 ft of slack at this height. (30 m: fully nested matched with 1.4 ft
+out and only 8.8 pF — not finished, the higher-height runs were cut off.)
+
+Band summary, one 2.2 ft clamp: 160 m 53 ft ~145 pF · 80 m ~47 ft
+~46 pF · 60 m ~34 ft ~29 pF.
