@@ -127,3 +127,31 @@ current). On 80 m the hat makes it 205+j389 Ω — a separate match/tap.
 Receive: a reversible Beverage on the lot's SW→NE diagonal (~640 ft,
 74°/254°: Europe 24° off, VK/ZL ~10° off) or a ~225 ft BOG / K9AY away
 from the tower — the largest 160 m DX gain on receive.
+
+### Radial plan for the shunt-fed tower (2026-12-10)
+Rrad ≈ 13 Ω (tower + beams), so every ohm of ground loss counts. Number and
+length go up TOGETHER — many short or a few long radials waste wire.
+
+| Radial field | Wire | ground loss (typical) | 160 m @ 20° |
+|---|---|---|---|
+| 16 × 50 ft | 800 ft | ~18 Ω | ~−1.8 dBi |
+| **32 × 60–70 ft** | **~2,000 ft** | **~11 Ω** | **~−0.8 dBi** |
+| 60 × 130 ft | 7,800 ft | ~4 Ω | ~+0.7 dBi |
+
+Plan: start with **32 × 60–70 ft** (two 1,000 ft spools); grow toward
+**60 × 100+ ft** where the lot allows — past ~60 × 130 ft gains little.
+- Wire: any cheap copper #14–#18, insulated lasts longer; on the surface
+  (grass grows over it) or slit in 1–2".
+- Unequal / bent lengths are fine: N-S runs are short (lot is 180 ft N-S),
+  E-W can run long; keep them spread evenly round the tower, bend around
+  trees as needed.
+- At the tower: all radials to a copper ring/strap round the base, bonded
+  to the tower, the ground rods and the coax shield (the ground-bus point).
+- Same field cuts 80 m loss and is the tower's lightning ground.
+- As radials go in, feed R falls a little: slide the gamma clamp slightly
+  out the boom to stay at 1:1 (model: ~0.1 ft between 32 and 60 radials).
+
+Feed hookup: coax center → vacuum cap → bottom of gamma wire (on an
+insulator — hot, a few kV at legal limit); gamma top clamped to bare boom
+2.2 ft out; coax shield → ground bus (tower base + radials); common-mode
+choke at the feed box; shield grounded again at the house entry.
