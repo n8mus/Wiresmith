@@ -41,10 +41,11 @@ KT34XA = [(-16, 35), (-9, 34), (-3, 33), (4, 31), (10, 30), (16, 29)]  # (boom f
 SIXM = [-10, -5, 0, 5, 10]
 
 
-def build(arm_ft=2.2, c_pf=145.0, rground=12.0, f=1.85, gamma_dia_m=0.00205, seg_f=12.0):
+def build(arm_ft=2.2, c_pf=145.0, rground=12.0, f=1.85, gamma_dia_m=0.00205, seg_f=12.0, tower_ft=TOWER):
     """The gamma wire hangs from the KT34XA boom `arm_ft` out from the mast
     (the whole MT-61 turns on its base rotator, so the beam is set to one
     heading and the wire stored when off 160 m) down to the ground bus."""
+    TOWER, YAGI, MAST = tower_ft, tower_ft + 1.0, tower_ft + 8.0   # crank height moves all three
     m = Model(title="160m shunt-fed tower", freq_mhz=f, units="F")
     w = []
 

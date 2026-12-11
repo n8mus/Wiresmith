@@ -155,3 +155,28 @@ Feed hookup: coax center → vacuum cap → bottom of gamma wire (on an
 insulator — hot, a few kV at legal limit); gamma top clamped to bare boom
 2.2 ft out; coax shield → ground bus (tower base + radials); common-mode
 choke at the feed box; shield grounded again at the house entry.
+
+### 80 m on the same tower — crank height + the same gamma (2026-12-10)
+`build(..., tower_ft=H)` moves tower top / KT34XA (H+1) / 6M5X (H+8).
+80 m ground loss ~5 Ω (32 × 65 ft radials are ~λ/4 there).
+
+Every crank height matches on 80 m (hang point + C); height trades
+bandwidth for gain:
+
+| tower | hang point out the boom | C @ 3.8 | SWR ±50 kHz, C fixed | 20° |
+|---|---|---|---|---|
+| 21 ft (nested, beam 22) | 3.4 ft | 242 pF | 1.27 | −1.1 dBi |
+| 32 ft | 5.5 ft | 98 pF | 1.33 | −0.4 |
+| 42 ft | 3.3 ft | 58 pF | 1.57 | −0.1 |
+| **47 ft** | **2.2 ft — the 160 m clamp spot** | **46 pF** | 1.88 | **0.0** |
+| 53 ft | 1.3 ft | 33 pF | 3.0 | +0.2 |
+
+**One clamp, two bands:** gamma 2.2 ft out the boom for both. 160 m: tower
+up to 53 ft, C ~145 pF. 80 m: crank down to **~47 ft**, C ~46 pF (the
+gamma wire takes up ~6 ft of slack). With the clamp fixed, crank height
+sets the feed resistance (45–49 ft all ≤1.18 at 3.8) and C cancels the
+reactance. At 47 ft, C alone covers the WHOLE band: 3.5 1.23 (63 pF) /
+3.6 1.17 / 3.7 1.10 / 3.8 1.02 / 3.9 1.08 / 4.0 1.20 (37 pF). For a
+perfect edge match crank too: 3.55 → 49 ft, 54 pF, 1.06; 3.95 → 45 ft,
+44.5 pF, 1.06. Model "80m Shunt-Fed Tower - MT-61 cranked to 47ft …" in
+antenna models/: SWR 1.02, 0.0 dBi at 20°, peak +0.1 dBi at 26°.
