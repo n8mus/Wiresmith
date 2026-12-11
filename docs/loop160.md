@@ -180,3 +180,28 @@ reactance. At 47 ft, C alone covers the WHOLE band: 3.5 1.23 (63 pF) /
 perfect edge match crank too: 3.55 → 49 ft, 54 pF, 1.06; 3.95 → 45 ft,
 44.5 pF, 1.06. Model "80m Shunt-Fed Tower - MT-61 cranked to 47ft …" in
 antenna models/: SWR 1.02, 0.0 dBi at 20°, peak +0.1 dBi at 26°.
+
+### Installation notes: rotating base, rotor cable, capacitor box (2026-12-10)
+The whole MT-61 turns on a large thrust bearing over a base rotator, so
+the tower's RF ground path would otherwise run through the bearing and the
+rotator (~7–8 A base current on 160 m at legal limit: arcing, "rusty bolt"
+receive noise, pitted races, a match that drifts as the tower turns).
+- **Bypass strap (essential):** wide copper strap / heavy braid from the
+  TURNING tower (above the bearing) to the FIXED base / ground bus (below
+  the rotor), with a slack loop for a full rotation; solid clamps to bare
+  metal both ends; check the loop can't snag in a full turn. The model's
+  ground bus assumes this connection.
+- **Rotor cable:** it is at the low-voltage end of the vertical, but in
+  its near field — wind several turns through a mix-31 toroid (or
+  clamp-on mix-31) at the base; bond the rotor housing to the ground bus;
+  0.01 µF ceramics from each control wire to chassis at the control box;
+  surge protector at the house entry, grounded with the coax.
+- **Beam coaxes:** shields bonded to the tower top and base, a common-mode
+  choke on each at the base; route them and the rotor cable away from the
+  gamma wire.
+- **Capacitor box:** 2–4 ft up on a post/bracket at the base (out of
+  snow, water, the mower; electrically negligible — the model's gamma foot
+  is already 2 ft up, a small C trim absorbs it). The gamma terminal and
+  capacitor are HOT (a few kV on 160 m): out of reach, consider a small
+  fence. Short wide strap from the box ground (coax shield) to the ground
+  bus. Gamma-wire bottom on an insulator.
