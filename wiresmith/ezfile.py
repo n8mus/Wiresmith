@@ -381,6 +381,40 @@ assert _T5.size == 340, _T5.size
 SWEEP_FLAGS = 0x2125  # far-field sweep, source data, read freqs from file
 
 
+def _one_load_type(model: Model) -> Model:
+    """An .EZ file holds ONE load type for all its loads (header `ltype`), so
+    pick it from the loads themselves — the Model's `ltype` field alone let an
+    RLC load be written as Z = 0. Fixed-Z loads mixed with RLC ones become
+    series RLC (exact for a resistor; a reactance is matched at the model's
+    frequency). Laplace mixed with anything else cannot be stored."""
+    import copy
+    import math
+    kinds = {ld.kind for ld in model.loads}
+    if not kinds:
+        return model
+    if "Laplace" in kinds and len(kinds) > 1:
+        raise ValueError("an .EZ file cannot mix Laplace loads with Z/RLC loads")
+    m = copy.copy(model)
+    if kinds == {"Z"}:
+        m.ltype = "Z"
+    elif kinds == {"Laplace"}:
+        m.ltype = model.ltype if model.ltype not in ("Z", "R") else "L"
+    else:
+        m.ltype = "R"
+        w = 2 * math.pi * model.freq_mhz * 1e6
+        loads = []
+        for ld in model.loads:
+            if ld.kind == "Z":
+                x = ld.z.imag
+                ld = copy.copy(ld)
+                ld.kind, ld.r, ld.rlc_config = "RLC", ld.z.real, "S"
+                ld.l = x / w if x > 0 else 0.0
+                ld.c = -1 / (w * x) if x < 0 else 0.0
+            loads.append(ld)
+        m.loads = loads
+    return m
+
+
 def write(model: Model, path: str,
           sweep_paths: tuple[str, str] | None = None) -> None:
     """Write a v7-compatible .EZ file (metres units, AutoEZ-equivalent header).
@@ -390,7 +424,7 @@ def write(model: Model, path: str,
     (Flags=0x2125, EndTest=12345), so EZNEC can run the sweep entirely via the
     automation protocol with no GUI configuration.
     """
-    m = model
+    m = _one_load_type(model)
     nm = len(m.media) if m.ground == "R" else 0
     maxmwsl = max(len(m.wires), len(m.sources), len(m.loads), len(m.tlines), nm, 1)
 

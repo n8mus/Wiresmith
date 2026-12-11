@@ -57,7 +57,12 @@ def generate(m: Model, rp_card: str = "RP 0 1 361 1000 90 0 0 1") -> str:
             f"{w.end2[0]:.6f} {w.end2[1]:.6f} {w.end2[2]:.6f} {dia / 2.0:.8f}"
         )
 
-    post = []  # EX/NT/LD cards after geometry/ground/frequency
+    post = []  # EX/NT/TL cards after geometry/ground/frequency
+    # Every LD card goes out as ONE contiguous group: NEC-2 (ezcalc's main.c,
+    # case "LD") clears all loads when an LD card follows any other card
+    # type, so wire loss (LD 5) emitted apart from the series loads (LD 4)
+    # was silently dropped whenever a model had both.
+    ld_cards = []
     isrc_count = 0
 
     def isrc_wire_tag() -> int:
@@ -99,7 +104,7 @@ def generate(m: Model, rp_card: str = "RP 0 1 361 1000 90 0 0 1") -> str:
         if ld.conn == "P":
             post.append(shunt_load(z).card(ld.wire, seg, ld.wire, seg))
         else:
-            post.append(f"LD 4 {ld.wire} {seg} {seg} {z.real:.6f} {z.imag:.6f}")
+            ld_cards.append(f"LD 4 {ld.wire} {seg} {seg} {z.real:.6f} {z.imag:.6f}")
 
     lam = 299.8 / m.freq_mhz
     for t in m.tlines:
@@ -158,8 +163,8 @@ def generate(m: Model, rp_card: str = "RP 0 1 361 1000 90 0 0 1") -> str:
 
     if m.wire_rho > 0.0:
         cond = 1.0 / m.wire_rho
-        for i, w in enumerate(m.wires, 1):
-            lines.append(f"LD 5 {i} 1 {w.segments} {cond:.6g}")
+        lines += [f"LD 5 {i} 1 {w.segments} {cond:.6g}" for i, w in enumerate(m.wires, 1)]
+    lines += ld_cards
 
     lines.append(f"FR 0 1 0 0 {m.freq_mhz:.6f} 0")
     lines += post
